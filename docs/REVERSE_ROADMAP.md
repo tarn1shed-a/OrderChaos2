@@ -1,8 +1,14 @@
 # 逆向目录与执行记录
 
-2026-11-29 P2普通动作与自建网页框架本地整链通过：原189执行文件保持，成功normal操作只读发布后，网页用原数值核心推进显示；共用资源、演员寿命、会话代次、输入流控及恢复按自建合同接线，未知原规则不补。HumanF/test12实际骨骼显示变化约59.2次/秒、normal回退0；kevin保留旧兼容，ElfF own8非空marker切面保留权威姿态。完整依赖镜像在1GB/2CPU与正式六项Native配置下，两人5分钟真实state均值约19.99次/秒，全部完整10秒滑动窗最低19.8，未声称每窗严格20Hz或更多人数通过。独立Chrome断线/刷新12项，以及正式配置新461资料集的真实UI接取、采集中断/刷新、走跳断网、四物/交回/领奖刷新7项均通过；进度与一次原奖励保持。见[显示接线与验收范围](PLAYER_NORMAL_DISPLAY.md)、[原数值与网页时钟合同](PLAYER_NORMAL_CLOCK.md)，私有依据为 `analysis/raw/p2-own-framework-20261129-v1/browser/formal-recovery-review.json` 和 `browser/results/run-bare-prodoptions-300s/sliding-windows-review.json`。
+2026-11-29 P2普通动作与自建网页框架已部署Railway，线上功能验收通过，20Hz步频目标未达。以下为本地隔离整链通过的范围：原189执行文件保持，成功normal操作只读发布后，网页用原数值核心推进显示；共用资源、演员寿命、会话代次、输入流控及恢复按自建合同接线，未知原规则不补。HumanF/test12实际骨骼显示变化约59.2次/秒、normal回退0；kevin保留旧兼容，ElfF own8非空marker切面保留权威姿态。完整依赖镜像在1GB/2CPU与正式六项Native配置下，kevin旧兼容+HumanF/test12两人5分钟真实state均值约19.99次/秒，全部完整10秒滑动窗最低19.8，未声称每窗严格20Hz或更多人数通过。独立Chrome断线/刷新12项，以及正式配置新461资料集的真实UI接取、采集中断/刷新、走跳断网、四物/交回/领奖刷新7项均通过；进度与一次原奖励保持。见[显示接线与验收范围](PLAYER_NORMAL_DISPLAY.md)、[原数值与网页时钟合同](PLAYER_NORMAL_CLOCK.md)，私有依据为 `analysis/raw/p2-own-framework-20261129-v1/browser/formal-recovery-review.json` 和 `browser/results/run-bare-prodoptions-300s/sliding-windows-review.json`。
 
-本批正式Railway发布验收仍待父级，尚不称线上更新。原5ms真实触发、旧Android会话输入仍缺；快速落地再跳未解决，首次冷加载约13秒级仍触发过保护重连。仅操作隔离副本，生产存档写入0；208/227边界、缺失不编与旧自动续跑暂停保持。以下历史成果按原日期保留。
+Railway部署 `e922f0cf-d13c-4606-b17e-ff6ab0d7cbd0` 状态SUCCESS，运行代码 `f8d13c7`，CI修复提交 `7f46849` 的[237步检查全部通过](https://github.com/tarn1shed-a/OrderChaos2/actions/runs/46236455917)。197个Python文件、42项交付支持、9个bank和全部公开mjs与验收版一致；首次上传遇413后复用既有XZ无损运输，403个镜像交付文件重建后逐项匹配。线上实玩开始前，既有23个角色记录、10个任务角色记录及2个存档文件逐字节不变；线上实玩使用新QA角色，既有角色未登录。依据为同一P2目录的 `production-release-verification.json` 和 `xz-transport-v1/`。
+
+线上两名新建HumanF角色的入图、走跳、任务簿及10秒断网重连通过，已有角色未登录；但120秒各只收到2194条连续state。服务器serverTime/tick均值18.27287Hz，全部完整10秒窗口最低17.1Hz，未达均值≥19.8、窗口≥19的目标；接收窗口最低17.0/17.1Hz。服务器自身步频已下降，不能只归因于WAN接收抖动。骨骼属性实际变化约55.39–55.47次/秒，未称线上60Hz。线上验收后，原23个角色与10个任务角色记录哈希仍未变；两个新QA角色通过现有API创建并删除，新增ledger行及删除归档保留，没有直接改store。此前本地19.99Hz/窗口19.8Hz来自kevin旧兼容+HumanF/test12组合，与线上双HumanF负载不同，不能作为后者的性能通过结论。
+
+线上功能和性能依据为同一P2目录 `online-v2/results/online-v2-2026-11-29T072653888Z-e4dd6114/{functional-and-bones-review,sliding-windows-review}.json`。
+
+原5ms真实触发、旧Android会话输入仍缺；快速落地再跳未解决，首次冷加载约13秒级仍触发过保护重连。上述本地验收仅操作隔离副本，生产存档写入0；208/227边界、缺失不编与旧自动续跑暂停保持。以下历史成果按原日期保留。
 
 2026-11-22 P0/P1 共用目录与人物生命周期已实接：`tools/source_world_python.json` 的 `content` 是计划、公开宿主模块与冻结宿主迁移的共同声明；发布准备和服务器用同一读取器生成/核对网页投影，Docker 的189原代码白名单由同一声明生成。原9体型/45选择及334公开依赖已核，保留HF normal15和own8原格式差异。网页按实际角色懒加载，复用原材质/几何工厂；异步工作绑定原连接与角色定义，实际clientReady才开放走跳/任务，失败仅重试对应资源，不阻塞在场角色。kevin/test12隔离副本同图完成入图、走跳、NPC461接取/4次采集/交回原奖励、重连；双人同房与20次快速连接切换通过；另冷启动精灵女性验证own-air同一路径且无HumanF本体预加载。141项host和20项部署校验通过。仅本地阶段记录；发布及存档核对以最新交接为准。189原计算输入和私有素材包未改，现有存档未写。P2逐显示帧时钟/混合/重连模型寿命仍未闭合，此批不声称60Hz或4–6人容量验收；208/227边界与自动续跑暂停保持。
 

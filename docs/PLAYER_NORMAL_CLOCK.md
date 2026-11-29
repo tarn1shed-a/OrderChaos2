@@ -1,14 +1,20 @@
 # 普通动作的网页显示时钟
 
-2026-11-29：P2已接入自建网页会话、显示调度与恢复合同，并完成本地隔离整链验收；正式Railway发布验收仍待父级执行。原189个执行文件未改，未知规则不补。以下显示推进只消费实际成功操作与已核资源绑定，不等待原Android框架完整复刻。
+2026-11-29：P2自建网页会话、显示调度与恢复合同已部署Railway，部署 `e922f0cf-d13c-4606-b17e-ff6ab0d7cbd0` 状态SUCCESS，运行代码 `f8d13c7`；CI修复提交 `7f46849` 的[237步检查全部通过](https://github.com/tarn1shed-a/OrderChaos2/actions/runs/46236455917)。线上功能验收通过，20Hz步频目标未达；以下先保留本地隔离结果，再列线上实测。原189个执行文件未改，未知规则不补；显示推进只消费实际成功操作与已核资源绑定，不等待原Android框架完整复刻。
 
-正式六项Native配置、1GB/2CPU的两人300秒长测中，HumanF的test12在两个独立Chrome里实际骨骼F32属性分别变化约59.18/59.20次/秒，normal回退0；这区别于仅统计rAF调用。kevin保持旧兼容动画分支，不能算作新normal接线成果。ElfF own8已实际入图/走跳，但非空marker切面继续回落服务器权威姿态，未宣称该分支或全部体型60Hz。
+部署核对确认197个Python文件、42项交付支持、9个原动作bank和全部公开mjs与验收版一致。首次上传遇413后，复用既有XZ无损运输，重建后403个镜像交付文件逐项匹配。线上实玩开始前，既有23个角色记录、10个任务角色记录及2个存档文件逐字节不变；线上实玩使用新QA角色，既有角色未登录。
+
+线上两名新建HumanF角色的入图、走跳、任务簿及10秒断网重连通过，已有角色未登录；但120秒各只收到2194条连续state。服务器serverTime/tick均值18.27287Hz，全部完整10秒窗口最低17.1Hz，未达均值≥19.8、窗口≥19的目标；接收窗口最低17.0/17.1Hz。服务器自身步频已下降，不能只归因于WAN接收抖动。骨骼属性实际变化约55.39–55.47次/秒，未称线上60Hz。线上验收后，原23个角色与10个任务角色记录哈希仍未变；两个新QA角色通过现有API创建并删除，新增ledger行及删除归档保留，没有直接改store。此前本地19.99Hz/窗口19.8Hz来自kevin旧兼容+HumanF/test12组合，与线上双HumanF负载不同，不能作为后者的性能通过结论。
+
+线上功能和性能依据为同一P2目录 `online-v2/results/online-v2-2026-11-29T072653888Z-e4dd6114/{functional-and-bones-review,sliding-windows-review}.json`。
+
+本地正式六项Native配置、1GB/2CPU的kevin旧兼容+HumanF/test12两人300秒长测中，HumanF的test12在两个独立Chrome里实际骨骼F32属性分别变化约59.18/59.20次/秒，normal回退0；这区别于仅统计rAF调用。kevin保持旧兼容动画分支，不能算作新normal接线成果。ElfF own8已实际入图/走跳，但非空marker切面继续回落服务器权威姿态，未宣称该分支或全部体型60Hz。
 
 同轮两页真实state均值约19.99次/秒；接收时间与serverTime/tick两口径的全部完整10秒滑动窗口最低均为198个连续tick，即19.8次/秒。通过用户要求的均值≥19.8、完整窗口≥19目标，未达到每窗严格20Hz。正式配置的新461隔离资料集另经原UI接取、采集30秒断网/刷新、走跳30秒断网、四物收集/两阶段交回及领奖刷新7项通过；刷新前后任务与奖励snapshot相同，没有重复奖励。此前独立Chrome的1/10/30秒断网与三种活动刷新12项记录仍单独保留，不扩大为全部正式配置组合。
 
-仍有三个明确边界：原5ms真实业务触发未闭合；落地收势期间快速再次起跳仍可能被原资格拒绝；首次冷加载仍有约13秒级停顿并触发过一次保护重连。长测期间两页连接代次保持、无close，不能据此称首次冷加载零停顿。本轮只操作隔离副本，生产存档写入0；208/227及旧自动续跑暂停保持。
+仍有三个明确边界：原5ms真实业务触发未闭合；落地收势期间快速再次起跳仍可能被原资格拒绝；首次冷加载仍有约13秒级停顿并触发过一次保护重连。长测期间两页连接代次保持、无close，不能据此称首次冷加载零停顿。上述本地验收只操作隔离副本，生产存档写入0；线上功能通过与性能未达分别记录。208/227及旧自动续跑暂停保持。
 
-整链依据为私有 `analysis/raw/p2-own-framework-20261129-v1/browser/formal-recovery-review.json`、`matrix-review.json` 及 `results/run-bare-prodoptions-300s/{final-review,sliding-windows-review}.json`；滑动窗核查覆盖全部断点与右极限，未调整原时间戳。当前范围总览见[新角色逐显示帧接线](PLAYER_NORMAL_DISPLAY.md)。
+整链依据为私有 `analysis/raw/p2-own-framework-20261129-v1/browser/formal-recovery-review.json`、`matrix-review.json` 及 `results/run-bare-prodoptions-300s/{final-review,sliding-windows-review}.json`；滑动窗核查覆盖全部断点与右极限，未调整原时间戳。部署与运输依据另见同一P2目录的 `production-release-verification.json`、`xz-transport-v1/`。当前范围总览见[新角色逐显示帧接线](PLAYER_NORMAL_DISPLAY.md)。
 
 `deploy/source_normal_clock.mjs` 接收现有服务器完整成功 normal operation 后的 `sourceNormalDisplay`，输出既有 `createNormalPoseSampler` 所需的显式时间输入。它与 `source_actor_lifecycle.mjs` 的连接/演员生命周期配合，不创建第二条游戏更新循环，也不提供 nativeReady。
 

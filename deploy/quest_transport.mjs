@@ -1,6 +1,7 @@
 // Same-origin web transport for the compatible task layer. Original Android
 // account services and protobuf transport are not impersonated by this route.
 import {createHash,timingSafeEqual} from 'node:crypto';
+import {matchesSourceSession} from './source_session_lifecycle.mjs';
 
 export function questContext(store,active,identity,mapId){
   const id=identity?.characterId,token=identity?.resumeToken;
@@ -31,16 +32,20 @@ export function installQuestTransport(server,{ledger,store,active,collection=nul
       if(!data||typeof data!=='object'||Array.isArray(data))throw Error('任务请求无效');
       // Position, map, level and reward fields supplied by a client are never
       // used. The active authoritative connection owns this context.
+      // A retired request can finish reading while its replacement is still
+      // preparing. Check its actual socket lease before resolving map context.
+      const owner=active.get(data.identity?.characterId);
+      if(!matchesSourceSession(owner,data.sessionId))throw Error('角色连接已变更，请重试');
       const ctx=context(data.identity);
+      if(active.get(ctx.characterId)!==owner||!matchesSourceSession(owner,data.sessionId))throw Error('角色连接已变更，请重试');
       if(path==='/__quests/presentation'){
-        const owner=active.get(ctx.characterId);
         if(!owner?.roomId)throw Error('当前房间已变更');
         return reply(200,{presentation:collection.snapshotRoom(owner.roomId)});
       }
       if(path==='/__quests/state')return reply(200,{state:ledger.snapshot(ctx.characterId)});
       if(path==='/__quests/query')return reply(200,{info:ledger.query(ctx,data.questId),state:ledger.snapshot(ctx.characterId)});
       if(collection){
-        const owner=active.get(ctx.characterId),command=data.command;
+        const command=data.command;
         if(command?.type==='collect-start')return reply(200,{channel:collection.begin(ctx,owner,command)});
         if(command?.type==='collect-finish')return reply(200,collection.finish(ctx,owner,command.channelId));
         if(command?.type==='collect-cancel')return reply(200,{state:collection.cancel(ctx,owner,command.channelId)});

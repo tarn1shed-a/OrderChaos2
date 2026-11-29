@@ -1,4 +1,6 @@
 # Local dependencies, caches and editor state
+# Derived animation banks are shipped only in the private build context.
+/deploy/normal-display-assets/
 .venv/
 venv/
 node_modules/

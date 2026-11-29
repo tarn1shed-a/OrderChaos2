@@ -4,6 +4,7 @@ import {createPlayerChoiceRegistry} from './player_choice_registry.mjs';
 
 const CONTENT='oc2-source-world-content-v1',PROJECTION='oc2-source-content-catalog-projection-v1';
 const planNames=['assets','actors','gather','nativeInitialization'];
+const DISPLAY_CONTENT='oc2-source-world-content-v2',DISPLAY_PROJECTION='oc2-source-content-catalog-projection-v2';
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.getPrototypeOf(v)===Object.prototype;
 const fail=message=>{throw Error('Source content catalog: '+message);};
 const exact=(v,keys)=>object(v)&&Object.keys(v).sort().join(',')===[...keys].sort().join(',');
@@ -16,6 +17,7 @@ const freeze=v=>{if(v&&typeof v==='object'&&!Object.isFrozen(v)){for(const x of 
 const clone=v=>structuredClone(v);
 function identity(row){if(!object(row)||!sha(row.sha256)||!integer(row.bytes))fail('exact SHA/byte reference required');return {sha256:row.sha256,bytes:row.bytes};}
 function runtimeURL(path){return path.startsWith('game-data/converted/')?'/assets/'+path.slice(20):path.startsWith('prototype/public/')?'/'+path.slice(17):null;}
+export function normalDisplayAssetURL(path){return relative(path)&&path.startsWith('deploy/normal-display-assets/')?'/assets/source-normal-display/'+path.slice('deploy/normal-display-assets/'.length):null;}
 function publicRegistry(profile){
   if(!exact(profile,['format','sourceMatrixSHA256','originalAccountAdmissionKnown','initialEquipmentKnown','learnedSkillsKnown','bodies'])||
      !Array.isArray(profile.bodies)||profile.bodies.some(b=>!exact(b,['key','uiRace','gender','race','sourceModelId','sourceProfileSHA256','choices'])||
@@ -38,13 +40,28 @@ function normalDescription(c,body){
     properties:c.sourceProperties,mapId:c.policy.mapId};
 }
 
+function displayDescription(d,body,normal,resources){
+  if(!exact(d,['bank','expected','composition'])||
+     !exact(d.bank,['url','sha256','bytes','uncompressedSHA256','uncompressedBytes'])||
+     !publicURL(d.bank.url)||!sha(d.bank.uncompressedSHA256)||!integer(d.bank.uncompressedBytes)||d.bank.uncompressedBytes===0||
+     !exact(d.expected,['bodyKey','bindingId','motionSHA256','animationSHA256','maskSemanticSHA256'])||
+     d.expected.bodyKey!==body.key||d.expected.bindingId!==normal.bindingId||d.expected.motionSHA256!==normal.motionSHA256||
+     !sha(d.expected.animationSHA256)||!sha(d.expected.maskSemanticSHA256)||
+     !exact(d.composition,['specialParents','specialBlendWeights'])||d.composition.specialParents?.join(',')!=='-1,0,1,2'||
+     JSON.stringify(d.composition.specialBlendWeights)!==JSON.stringify([0,Math.fround(.33),Math.fround(.67),1]))fail('normal display data differs: '+body.key);
+  identity(d.bank);const pin=resources[d.bank.url]??resources['public:'+d.bank.url];
+  if(!pin||pin.sha256!==d.bank.sha256||pin.bytes!==d.bank.bytes)fail('normal display bank is outside the directory');
+  return clone(d);
+}
+
 // Inputs have already been read through their byte/SHA-pinned loaders. This
 // pure join checks declared identities; it never hashes parsed JSON as though
 // those bytes were an original input, opens a file or starts an adapter.
 export function buildSourceContentCatalog({declaration,registryProfile,latestPlan,normalContracts,gatherContracts,additionalPlans,actorImportPlan,publicResources}={}){
   if(!object(declaration)||declaration.format!=='oc2-source-world-python-closure-v1'||!object(declaration.files)||!Object.keys(declaration.files).length||!object(declaration.plans))fail('versioned root declaration required');
   const content=declaration.content;
-  if(!exact(content,['format','registry','plans','browserModules'])||content.format!==CONTENT||
+  const display=content?.format===DISPLAY_CONTENT;
+  if(!exact(content,display?['format','registry','plans','browserModules','normalDisplay','runtimeEntries']:['format','registry','plans','browserModules'])||(!display&&content.format!==CONTENT)||
      !exact(content.registry,['url','sha256','bytes'])||!publicURL(content.registry.url)||
      !exact(content.plans,planNames)||!Array.isArray(content.browserModules)||!exact(additionalPlans,planNames))fail('explicit content declaration and original plans required');
   identity(content.registry);
@@ -60,7 +77,7 @@ export function buildSourceContentCatalog({declaration,registryProfile,latestPla
   for(const row of content.browserModules){
     const fields=['url','path','sha256','bytes'];
     if(!exact(row,row?.replaces===undefined?fields:[...fields,'replaces'])||!relative(row.path)||
-       !/^deploy\/[a-z0-9_]+\.mjs$/.test(row.path)||row.url!=='/__delivery/'+row.path.slice(7)||browserRows.has(row.url))fail('explicit unique browser module path/URL pair required');
+       !/^deploy\/[a-z0-9_-]+\.mjs$/.test(row.path)||row.url!=='/__delivery/'+row.path.slice(7)||browserRows.has(row.url))fail('explicit unique browser module path/URL pair required');
     identity(row);
     if(row.replaces!==undefined){
       const original=additionalPlans.actors?.files?.filter(r=>r.url===row.url);
@@ -106,9 +123,16 @@ export function buildSourceContentCatalog({declaration,registryProfile,latestPla
     if(!relative(path)||!path.startsWith('analysis/raw/'))fail('invalid frozen private support member');
     support[path]={path,...identity(row)};
   }
+  if(display){
+    if(!exact(content.runtimeEntries,['normal15','own-air']))fail('explicit shared runtime entries required');
+    for(const path of Object.values(content.runtimeEntries))if(!relative(path)||!path.startsWith('tools/source_normal_display_v1/')||!path.endsWith('.py')||!rootCode[path])fail('runtime entry is outside declared Python closure');
+    if(new Set(Object.values(content.runtimeEntries)).size!==2)fail('distinct source format entries required');
+  }
   for(const [path,row]of Object.entries(latestPlan.newRootFiles)){
     if(!relative(path))fail('invalid plan root member');
-    if(path.startsWith('tools/')){if(rootCode[path]?.sha256!==row.sha256)fail('plan and public Python closure differ: '+path);}
+    if(path.startsWith('tools/')){
+      if(rootCode[path]?.sha256!==row.sha256)fail('plan and public Python closure differ: '+path);
+    }
     else if(support[path]?.sha256!==row.sha256||support[path]?.bytes!==row.bytes)fail('unlisted private support: '+path);
   }
   for(const [path,row]of Object.entries(latestPlan.newPayloadFiles))runtimeRef(path,row,'latestWorld');
@@ -131,12 +155,28 @@ export function buildSourceContentCatalog({declaration,registryProfile,latestPla
     if(old)fail('duplicate browser module');
     hostModules[row.path]={path:row.path,...meta};publicRef(row,'host-browser-module');
   }
+  const displayRows=new Map();
+  if(display){
+    const d=content.normalDisplay;
+    if(!exact(d,['format','composition','banks'])||d.format!=='oc2-normal-display-assets-v1'||!Array.isArray(d.banks)||d.banks.length!==registry.bodyKeys.length)fail('normal display directory required');
+    for(const row of d.banks){
+      if(!exact(row,['bodyKey','target','url','sha256','bytes','uncompressedSHA256','uncompressedBytes','bindingId','motionSHA256','animationSHA256','maskSemanticSHA256'])||
+         !registry.bodyKeys.includes(row.bodyKey)||displayRows.has(row.bodyKey)||normalDisplayAssetURL(row.target)!==row.url)fail('unique normal display resource required');
+      publicRef(row,'normal-display');displayRows.set(row.bodyKey,{row,composition:d.composition});
+    }
+  }
   const definitions={},choices={},ownKeys=new Set();
   for(const body of registryProfile.bodies){
     const c=normalContracts(body.key),normal=normalDescription(c,body),key='source-body:'+body.key;
     const definition={definitionKey:key,bodyKey:body.key,uiRace:body.uiRace,race:body.race,gender:body.gender,
       sourceModelId:body.sourceModelId,sourceProfileSHA256:body.sourceProfileSHA256,normal,
       adapter:normal.mode,resourceRefs:[registryRef]};
+    if(display){
+      const {row,composition}=displayRows.get(body.key);
+      definition.normalDisplay=displayDescription({bank:Object.fromEntries(['url','sha256','bytes','uncompressedSHA256','uncompressedBytes'].map(k=>[k,row[k]])),
+        expected:{bodyKey:body.key,...Object.fromEntries(['bindingId','motionSHA256','animationSHA256','maskSemanticSHA256'].map(k=>[k,row[k]]))},composition},body,normal,resources);
+      definition.resourceRefs.push('public:'+row.url);
+    }
     if(normal.mode==='own-air'){
       ownKeys.add(body.key);const row=latestPlan.bodies[body.key];
       if(!row||row.key!==body.key||row.modelId!==body.sourceModelId||row.bindingId!==normal.bindingId||
@@ -177,8 +217,8 @@ export function buildSourceContentCatalog({declaration,registryProfile,latestPla
   const publicRefs=Object.fromEntries(Object.values(resources).filter(r=>r.kind==='public-resource').map(({url,sha256,bytes})=>[url,{url,sha256,bytes}]));
   const browserDefinitions=Object.fromEntries(Object.entries(definitions).map(([key,d])=>[key,{
     definitionKey:d.definitionKey,bodyKey:key,uiRace:d.uiRace,race:d.race,gender:d.gender,sourceModelId:d.sourceModelId,
-    sourceProfileSHA256:d.sourceProfileSHA256,normal:clone(d.normal)}]));
-  const browserProjection=readSourceContentCatalogProjection({format:PROJECTION,scope:'static-content-description',
+    sourceProfileSHA256:d.sourceProfileSHA256,normal:clone(d.normal),...(display?{normalDisplay:clone(d.normalDisplay)}:{})}]));
+  const browserProjection=readSourceContentCatalogProjection({format:display?DISPLAY_PROJECTION:PROJECTION,scope:'static-content-description',
     registry:publicRegistry(registryProfile),definitions:browserDefinitions,choices:clone(choices),resources:publicRefs},{registry});
   return freeze({format:'oc2-source-content-catalog-v1',scope:'static-content-description',registry,
     bodyKeys:[...registry.bodyKeys],definitions,choices,resources,
@@ -188,7 +228,8 @@ export function buildSourceContentCatalog({declaration,registryProfile,latestPla
 // A browser uses the same original choice validator, not a second body switch.
 // This checks metadata identity/shape only; a projection is never a native lease.
 export function readSourceContentCatalogProjection(data,{registry}={}){
-  if(!exact(data,['format','scope','registry','definitions','choices','resources'])||data.format!==PROJECTION||data.scope!=='static-content-description'||
+  const display=data?.format===DISPLAY_PROJECTION;
+  if(!exact(data,['format','scope','registry','definitions','choices','resources'])||(!display&&data.format!==PROJECTION)||data.scope!=='static-content-description'||
      !object(data.definitions)||!object(data.choices)||!object(data.resources))fail('public projection shape differs');
   const original=createPlayerChoiceRegistry(publicRegistry(data.registry));
   if(registry!==undefined&&(registry?.count!==original.count||typeof registry.check!=='function'||typeof registry.draft!=='function'))fail('current choice registry required');
@@ -196,13 +237,14 @@ export function readSourceContentCatalogProjection(data,{registry}={}){
   if(Object.keys(data.definitions).length!==original.bodyKeys.length)fail('public body set differs');
   for(const body of data.registry.bodies){
     const d=data.definitions[body.key];
-    if(!exact(d,['definitionKey','bodyKey','uiRace','race','gender','sourceModelId','sourceProfileSHA256','normal'])||
+    if(!exact(d,['definitionKey','bodyKey','uiRace','race','gender','sourceModelId','sourceProfileSHA256','normal',...(display?['normalDisplay']:[])])||
        d.definitionKey!=='source-body:'+body.key||d.bodyKey!==body.key||d.uiRace!==body.uiRace||d.race!==body.race||
        d.gender!==body.gender||d.sourceModelId!==body.sourceModelId||d.sourceProfileSHA256!==body.sourceProfileSHA256||
        !exact(d.normal,['mode','poseField','poseFormat','sourceMotion','bindingId','motionSHA256','valueBytes','properties','mapId']))fail('public definition identity differs');
     normalDescription({bodyKey:body.key,mode:d.normal.mode,poseField:d.normal.poseField,sourcePoseFormat:d.normal.poseFormat,
       sourceMotion:d.normal.sourceMotion,sourceProperties:d.normal.properties,policy:{bodyKey:body.key,modelId:body.sourceModelId,
         mapId:d.normal.mapId,bindingId:d.normal.bindingId,motionSHA256:d.normal.motionSHA256,valueBytes:d.normal.valueBytes}},body);
+    if(display)displayDescription(d.normalDisplay,body,d.normal,data.resources);
     for(const c of body.choices){
       const id=[body.uiRace,body.gender,c.profession].join(':'),row=data.choices[id];choiceKeys.add(id);
       if(!exact(row,['definitionKey','bodyKey','uiRace','gender','profession','professionIndex','creationDisplayId'])||

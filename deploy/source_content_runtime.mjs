@@ -12,7 +12,7 @@ const hash=b=>createHash('sha256').update(b).digest('hex');
 const json=bytes=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
 export function readSourceContentDeclaration(root){
   const data=JSON.parse(readFileSync(resolve(root,'tools/source_world_python.json'),'utf8'));
-  if(data.format!=='oc2-source-world-python-closure-v1'||data.content?.format!=='oc2-source-world-content-v1')throw Error('Reviewed source content declaration required');
+  if(data.format!=='oc2-source-world-python-closure-v1'||!['oc2-source-world-content-v1','oc2-source-world-content-v2'].includes(data.content?.format))throw Error('Reviewed source content declaration required');
   return data;
 }
 export async function loadSourceContentCatalog({root,runtime,delivery,files,reader,declaration=readSourceContentDeclaration(root)}){

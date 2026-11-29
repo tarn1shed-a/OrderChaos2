@@ -228,6 +228,39 @@ def apply_runtime_transport(archive, destination, transport_plan):
     return result
 
 
+def legacy_delivery_support_sources():
+    """Compatibility only for packages without the canonical support map."""
+    sources = ['tools/local_mvp_runtime.json', 'tools/requirements-native.txt', 'tools/requirements-resources.txt',
+               'tools/head_name_evidence.py', 'tools/native_font_draw.py', 'tools/source_name_worker.py']
+    sources += ['tools/preview/' + name for name in [
+        'map-runtime-inside-overlay.mjs', 'character-panel-runtime-overlay.mjs', 'character-hotbar-overlay.mjs',
+        'source-scene-effect-overlay.mjs', 'source-scene-effect-fire10-overlay.mjs', 'source-tutorial-sky-overlay.mjs',
+        'tutorial_terrain_grouping_policy.js', 'quest_journal_program.mjs', 'quest_journal_widgets.mjs',
+        'ordinary-quest461-gather.mjs', 'ordinary-quest461-gather-browser.mjs', 'ordinary-quest461-gather-pose.mjs',
+        'ordinary-quest461-gather-events.mjs', 'source-property-math-v1.mjs', 'source-world-layer-compose-v1.mjs',
+        'source-world-track-queue-v1.mjs', 'source-gather-controller-v1.mjs']]
+    sources += ['tools/creation_class_stage/' + name + '.mjs' for name in
+                ['stage_switch', 'actor_v2', 'actor_v3', 'actor_v6', 'material_v2']]
+    sources += ['tools/creation_batch/' + name + '.mjs' for name in
+                ['geometry_core', 'contracts', 'stage_adapters_v1', 'stage_adapter_core_v1', 'stage_guard',
+                 'source_capabilities_v1', 'stage_batch_guard', 'stage_adapters_all_v1', 'stage_adapters_v5', 'typed_armor_root']]
+    sources += ['tools/creation_control/' + name + '.mjs' for name in
+                ['source_pose_applier_v1', 'source_pose_writer_v1', 'legacy_actor_pose_v1']]
+    return sources + ['deploy/creation_control/race_actor_pose_v1.mjs']
+
+
+def delivery_support_sources(code, root=None):
+    """The same declaration and verifier used by bootstrap, without startup."""
+    if code is None or ('deliverySupport' not in code and
+                        code.get('content', {}).get('format') != 'oc2-source-world-content-v2'):
+        return legacy_delivery_support_sources()
+    file = Path(__file__).resolve().parents[1] / 'deploy/bootstrap.py'
+    spec = importlib.util.spec_from_file_location('_deployment_support_validator', file)
+    verifier = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(verifier)
+    return sorted(verifier.verify_delivery_support(ROOT if root is None else root, code))
+
+
 def build_context(archive, destination, transport_plan=None):
     """Allowlisted private Railway CLI context, never the repository root."""
     archive, destination = Path(archive).resolve(), Path(destination).resolve()
@@ -239,24 +272,15 @@ def build_context(archive, destination, transport_plan=None):
     with tarfile.open(archive, 'r:gz') as packed:
         manifest = json.load(packed.extractfile('bundle-manifest.json'))
     sources = ['Dockerfile', '.dockerignore', '.railway/railway.ts',
-               'tools/local_mvp_runtime.json', 'tools/requirements-native.txt', 'tools/requirements-resources.txt',
                'deploy/bootstrap.py', 'deploy/runtime_transport.py', 'deploy/server.mjs', 'deploy/package.json', 'deploy/package-lock.json',
-               'deploy/acceptance.mjs', 'deploy/physics_acceptance.py', 'tools/preview/map-runtime-inside-overlay.mjs', 'tools/preview/character-panel-runtime-overlay.mjs', 'tools/preview/character-hotbar-overlay.mjs', 'tools/preview/source-scene-effect-overlay.mjs', 'tools/preview/source-scene-effect-fire10-overlay.mjs', 'deploy/character_hotbar.mjs', *python_closure()]
-    sources += ['tools/preview/source-tutorial-sky-overlay.mjs']
-    sources += ['tools/preview/tutorial_terrain_grouping_policy.js']
-    sources += ['tools/preview/quest_journal_program.mjs','tools/preview/quest_journal_widgets.mjs']
-    sources += ['tools/preview/'+name+'.mjs' for name in ['ordinary-quest461-gather','ordinary-quest461-gather-browser','ordinary-quest461-gather-pose','ordinary-quest461-gather-events','source-property-math-v1','source-world-layer-compose-v1','source-world-track-queue-v1','source-gather-controller-v1']]
-    sources += ['tools/creation_class_stage/stage_switch.mjs','tools/creation_class_stage/actor_v2.mjs','tools/creation_class_stage/actor_v3.mjs','tools/creation_class_stage/material_v2.mjs']
-    sources += ['tools/creation_class_stage/actor_v6.mjs', 'tools/creation_batch/geometry_core.mjs', 'tools/creation_batch/contracts.mjs', 'tools/creation_batch/stage_adapters_v1.mjs', 'tools/creation_batch/stage_adapter_core_v1.mjs', 'tools/creation_batch/stage_guard.mjs', 'tools/creation_batch/source_capabilities_v1.mjs']
-    sources += ['tools/creation_batch/'+name+'.mjs' for name in ['stage_batch_guard', 'stage_adapters_all_v1', 'stage_adapters_v5', 'typed_armor_root']]
-    sources += ['tools/creation_control/'+name+'.mjs' for name in ['source_pose_applier_v1','source_pose_writer_v1','legacy_actor_pose_v1']]
-    sources += ['deploy/creation_control/race_actor_pose_v1.mjs']
+               'deploy/acceptance.mjs', 'deploy/physics_acceptance.py', 'deploy/character_hotbar.mjs', *python_closure()]
     sources += ['deploy/world_admission/'+name+'.mjs' for name in ['contracts','pending','first_pose','gate','human_female']]
     sources += ['deploy/world_route/'+name+'.mjs' for name in ['assembly','route','eight_domain','selector']]
     # Optional original human composition code. Its private inputs/configuration
     # are not activated or appended to the unchanged base runtime archive.
     sources += python_closure('source_human_pose_worker')
     source_world = ROOT / 'tools/source_world_python.json'
+    code = None
     if source_world.exists():
         code = json.loads(source_world.read_text())
         if code.get('format') != 'oc2-source-world-python-closure-v1':
@@ -268,12 +292,10 @@ def build_context(archive, destination, transport_plan=None):
                     file_digest(ROOT / path) != expected):
                 raise ValueError('Unreviewed source-world Python input')
         sources += ['tools/source_world_python.json', *code['files']]
+    sources += delivery_support_sources(code)
     sources += ['deploy/prepare_delivery.mjs', 'deploy/static_delivery.mjs',
                 'deploy/delivery_boot.mjs', 'deploy/delivery_worker.mjs', 'deploy/delivery_audit.mjs',
                 'deploy/stage_runtime.mjs', 'deploy/stage_plan.mjs', 'deploy/staged_scene.mjs', 'deploy/streaming_window.mjs']
-    # Presentation host modules are versioned with the image, separate from the
-    # unchanged private archive's physics-host hash set.
-    sources += ['tools/head_name_evidence.py','tools/native_font_draw.py','tools/source_name_worker.py']
     sources=sorted(set(sources)|{'deploy/'+p.name for p in (ROOT/'deploy').iterdir()if p.is_file()and p.suffix in ('.mjs','.css')}|{'deploy/admin.html','deploy/admin.js'})
     if manifest['pythonFiles'] != {name: file_digest(ROOT / name) for name in python_closure()}:
         raise ValueError('Physics host modules changed since packing')

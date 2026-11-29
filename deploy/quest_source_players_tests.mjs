@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
-import {webcrypto} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {webcrypto,createHash} from 'node:crypto';
+import {gzipSync} from 'node:zlib';
 
 // Host ownership fixtures, not original data or a Native/GPU-ready claim.
 const sourceFiles=new Map(await Promise.all(['quest_source_players','player_choice_scene','source_actor_lifecycle'].map(async name=>
@@ -52,10 +54,15 @@ async function fixture({holdActor=false,holdInputs=false,enabledBodyKeys=['human
   }},
  };
  class FixtureDate extends Date {static now(){return clock.now;}}
- const context=vm.createContext({structuredClone,console,crypto:webcrypto,AbortController,AggregateError,Date:FixtureDate});
+ const context=vm.createContext({structuredClone,console,crypto:webcrypto,AbortController,AggregateError,Date:FixtureDate,
+  Uint8Array,Blob,Response,DecompressionStream,TextDecoder});
  const cache=new Map();
  function moduleFor(id){
   if(cache.has(id))return cache.get(id);
+  // Link actual delivery modules (including their relative dependencies).
+  // Only the external world/renderer ports below are host ownership fixtures.
+  if(!sourceFiles.has(id)&&!Object.hasOwn(modules,id)&&/^\/__delivery\/[A-Za-z0-9_-]+\.mjs$/.test(id))
+   sourceFiles.set(id,readFileSync(new URL('./'+id.slice('/__delivery/'.length),import.meta.url),'utf8'));
   let module;
   if(sourceFiles.has(id))module=new vm.SourceTextModule(sourceFiles.get(id),{context,identifier:id});
   else{const values=modules[id];assert.ok(values,id);const names=Object.keys(values);
@@ -81,6 +88,8 @@ async function fixture({holdActor=false,holdInputs=false,enabledBodyKeys=['human
   update(entry,p){entry.view.apply(p);},remove:entry=>removed.push(entry),onError:(e,info)=>{faults.push(e);faultInfo.push(info);},
  });
  const api={creating,firstInputs,firstActor,installed,removed,faults,faultInfo,views,frames,inputLoads,airLoads,signals,requests,releaseOrder,connection,
+  moduleNamespace:id=>cache.get('/__delivery/'+id+'.mjs')?.namespace,
+  inRealm:value=>vm.runInContext('JSON',context).parse(JSON.stringify(value)),
   changeScope:values=>scope={...scope,...values},advance:ms=>clock.now+=ms,
   read:()=>({inputDisposals,hostDisposals,loadCalls,factoryDisposals,hostCreations,factoryCreations}),
   record:(id,sequence=1,key='human-female',profession=1)=>({id,profession,sourceAvatar:{key,sourceModelId:modelIDs[key]},sequence}),
@@ -94,6 +103,86 @@ test('latest authenticated snapshot wins a pending actor load',async()=>{
  await until(()=>f.read().loadCalls===1,'actual factory entered');
  const second=f.sync(c,[f.record('A',2)],20);f.firstActor.resolve();await Promise.all([first,second]);
  assert.equal(f.installed.length,1);assert.deepEqual(f.views[0].applied,[2,2]);assert.equal(f.read().loadCalls,1);c.dispose();
+});
+
+// Synthetic source-format data for host resource/writer ownership checks. All
+// validation, decompression, sampling, composition and writing below use the
+// real delivery modules; these values grant no Native/GPU or actor readiness.
+function normalBankFixture(){
+ const expected={bodyKey:'human-female',bindingId:'a'.repeat(64),motionSHA256:'b'.repeat(64),
+  animationSHA256:'c'.repeat(64),maskSemanticSHA256:'d'.repeat(64)};
+ const order=Array.from({length:8},(_,i)=>({sourceNode:'bone'+Math.floor(i/2),sourceType:i%2?1:5}));
+ const clock=(components,values)=>({timeType:3,components,msPerFrameBits:'0x42055555',
+  framesPerMsBits:'0x3cf5c290',frames:[0,30],values});
+ const bank={format:'oc2-normal-original-track-bank-v1',bodyKey:expected.bodyKey,bindingId:expected.bindingId,
+  sourceMotion:{sha256:expected.motionSHA256,key:expected.bodyKey},
+  provenance:{animationSHA256:expected.animationSHA256,maskSemanticSHA256:expected.maskSemanticSHA256},
+  propertyOrder:order,propertyWeights:Array(8).fill(1),specialIndices:[0,1,2,3,4,5,6,7],
+  clocks:[clock(4,[0,0,0,1,0,0,0,1]),clock(3,[0,0,0,1,0,0])],
+  clips:[{name:'idle',rangeMs:[0,1000],clockIndices:order.map((p,i)=>i%2)}]};
+ const raw=Buffer.from(JSON.stringify(bank)),bytes=new Uint8Array(gzipSync(raw));
+ const sha=value=>createHash('sha256').update(value).digest('hex');
+ const definition={bodyKey:expected.bodyKey,normal:{bindingId:expected.bindingId,motionSHA256:expected.motionSHA256},
+  normalDisplay:{expected,composition:{specialParents:[-1,0,1,2],specialBlendWeights:[0,Math.fround(.33),Math.fround(.67),1]},
+   bank:{url:'/assets/source-normal-display/host-fixture.json.gz',sha256:sha(bytes),bytes:bytes.length,
+    uncompressedSHA256:sha(raw),uncompressedBytes:raw.length}}};
+ const sample={bodyKey:expected.bodyKey,bindingId:expected.bindingId,motionSHA256:expected.motionSHA256,
+  layers:[0,1].map(()=>({current:{clip:'idle',absoluteTimeMs:100},previous:null,weights:[1,0]}))};
+ return {expected,order,bytes,definition,sample};
+}
+
+test('real normal library validates gzip, samples shared math and expires with its world',async()=>{
+ const f=await fixture(),c=await f.creating,data=normalBankFixture();let live=true;
+ const {loadSourceNormalLibrary}=f.moduleNamespace('source_normal_resources');
+ const library=await loadSourceNormalLibrary({definition:f.inRealm(data.definition),current:()=>live,
+  loadBytes:async()=>data.bytes,crypto:webcrypto});
+ const values=library.sample(f.inRealm(data.sample));
+ assert.equal(values.length,8);assert(values.every(p=>p.value.every(v=>Object.is(v,Math.fround(v)))));
+ assert.equal(library.inspect().alive,true);live=false;
+ assert.throws(()=>library.sample(f.inRealm(data.sample)),/world expired/);
+ library.dispose();assert.equal(library.inspect().alive,false);c.dispose();
+});
+
+test('real normal resource SHA failure is evicted and a valid retry can load',async()=>{
+ const f=await fixture(),c=await f.creating,data=normalBankFixture();
+ const {createSourceResourceScope}=f.moduleNamespace('source_actor_lifecycle');
+ const {loadSourceNormalLibrary}=f.moduleNamespace('source_normal_resources');
+ const scope=createSourceResourceScope({current:()=>true}),definition=f.inRealm(data.definition);
+ const load=bytes=>scope.load('normal:'+data.definition.normalDisplay.bank.sha256,
+  ({current})=>loadSourceNormalLibrary({definition,current,loadBytes:async()=>bytes,crypto:webcrypto}),
+  {dispose:library=>library.dispose()});
+ const bad=data.bytes.slice();bad[bad.length-1]^=1;
+ await assert.rejects(load(bad),/compressed bytes differ/);assert.equal(scope.inspect().entries.length,0);
+ const library=await load(data.bytes);assert.equal(scope.inspect().ready,1);
+ scope.dispose();await scope.drain();assert.equal(library.inspect().alive,false);c.dispose();
+});
+
+test('disposing a world during a real normal-bank fetch prevents publication',async()=>{
+ const f=await fixture(),c=await f.creating,data=normalBankFixture(),pending=deferred();let entered=false;
+ const {createSourceResourceScope}=f.moduleNamespace('source_actor_lifecycle');
+ const {loadSourceNormalLibrary}=f.moduleNamespace('source_normal_resources');
+ const scope=createSourceResourceScope({current:()=>true});
+ const job=scope.load('normal:'+data.definition.normalDisplay.bank.sha256,({current})=>loadSourceNormalLibrary({
+  definition:f.inRealm(data.definition),current,loadBytes:()=>{entered=true;return pending.promise;},crypto:webcrypto}),
+  {dispose:library=>library.dispose()});
+ await until(()=>entered,'real normal-bank fetch entered');scope.dispose();pending.resolve(data.bytes);
+ await assert.rejects(job,/world expired/);await scope.drain();assert.equal(scope.inspect().ready,0);c.dispose();
+});
+
+test('real normal pose writer validates the complete property cut before touching host bones',async()=>{
+ const f=await fixture(),c=await f.creating,data=normalBankFixture();let writes=0,matrixUpdates=0;
+ const {loadSourceNormalLibrary,createSourceNormalPoseWriter}=f.moduleNamespace('source_normal_resources');
+ const library=await loadSourceNormalLibrary({definition:f.inRealm(data.definition),current:()=>true,
+  loadBytes:async()=>data.bytes,crypto:webcrypto});
+ const bones=Array.from({length:4},()=>({isBone:true,position:{set(){writes++;}},quaternion:{set(){writes++;}},scale:{set(){writes++;}}}));
+ const body={updateMatrixWorld(){matrixUpdates++;}},input={binding:{bindingId:data.expected.bindingId,
+  propertyOrder:data.order.map((p,i)=>({...p,node:Math.floor(i/2)}))}};
+ const writer=createSourceNormalPoseWriter({body,input,library,characterAnimationState:()=>({bones}),current:()=>true});
+ const values=library.sample(f.inRealm(data.sample)),bad=structuredClone(values);bad.at(-1).value[0]=NaN;
+ assert.throws(()=>writer.apply(bad),/property cut differs/);assert.equal(writes,0);assert.equal(matrixUpdates,0);
+ assert.equal(writer.apply(values),true);assert.equal(writes,8);assert.equal(matrixUpdates,1);
+ writer.dispose();assert.throws(()=>writer.apply(values),/actor expired/);assert.equal(writes,8);
+ library.dispose();c.dispose();
 });
 test('clear retires an in-flight actor without publishing or leaking it',async()=>{
  const f=await fixture({holdActor:true}),c=await f.creating;const p=f.sync(c,[f.record('A')]);

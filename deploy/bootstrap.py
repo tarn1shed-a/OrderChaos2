@@ -52,7 +52,32 @@ def verify_source_world_code(root=ROOT):
             raise ValueError('Invalid source world code path')
         if not (root / name).is_file() or sha(root / name) != expected:
             raise ValueError('Source world Python bytes differ: ' + name)
+    verify_delivery_support(root, source_code)
     return source_code
+
+
+def verify_delivery_support(root, source_code):
+    """Validate the shared image-root delivery closure, separate from Native."""
+    support = source_code.get('deliverySupport', {})
+    required = source_code.get('content', {}).get('format') == 'oc2-source-world-content-v2'
+    if not isinstance(support, dict) or required and not support:
+        raise ValueError('Delivery support declaration differs')
+    root = Path(root).resolve()
+    for name, row in support.items():
+        path = relative(name)
+        if (not re.fullmatch(r'(?:tools|deploy)/[A-Za-z0-9_./-]+', name) or
+                any(part.startswith('.') for part in path.parts) or
+                path.suffix not in {'.py', '.mjs', '.js', '.json', '.txt'} or
+                name == 'tools/source_world_python.json' or
+                not isinstance(row, dict) or set(row) != {'sha256', 'bytes'} or
+                not isinstance(row['sha256'], str) or not re.fullmatch('[0-9a-f]{64}', row['sha256']) or
+                type(row['bytes']) is not int or row['bytes'] < 0):
+            raise ValueError('Invalid delivery support member: ' + name)
+        file = root / path
+        if (file.resolve() != file or not file.is_file() or
+                file.stat().st_size != row['bytes'] or sha(file) != row['sha256']):
+            raise ValueError('Delivery support bytes differ: ' + name)
+    return support
 
 
 def install_world_path_index(runtime, root=ROOT, expected=WORLD_PATH_INDEX_SHA):

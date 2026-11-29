@@ -10,6 +10,7 @@ import {COLLECTION_PROFILE,checkCollectionProfile} from './quest_collection.mjs'
 import {createSource461GatherProgress} from '../tools/preview/ordinary-quest461-gather.mjs';
 import {GATHER_BROWSER_SOURCE_SHA256,GATHER_BROWSER_BINDING_SHA256} from '../tools/preview/ordinary-quest461-gather-browser.mjs';
 import {readSourceContentDeclaration,loadSourceContentCatalog} from './source_content_runtime.mjs';
+import {normalDisplayAssetURL} from './source_content_catalog.mjs';
 
 export async function prepareQuestDelivery(root,destination,files,{creationProfile=null,sourceHumanFemaleWorld=false,sourceNativeGather=false}={}){
   if(!files['/assets/ordinary-quests/profile.json'])return false;
@@ -29,6 +30,11 @@ export async function prepareQuestDelivery(root,destination,files,{creationProfi
       '/assets/player-human-female-actions-v1/delivery.json'])if(!files[url])throw Error('Source world delivery incomplete: '+url);
     const declaration=readSourceContentDeclaration(root);
     for(const row of declaration.content.browserModules)await add(row.url,resolve(root,row.path),'text/javascript; charset=utf-8');
+    if(declaration.content.format==='oc2-source-world-content-v2')for(const row of declaration.content.normalDisplay.banks){
+      if(normalDisplayAssetURL(row.target)!==row.url)throw Error('Normal display asset path differs');
+      await add(row.url,resolve(root,row.target),'application/gzip');
+      if(files[row.url].sha256!==row.sha256||files[row.url].bytes!==row.bytes)throw Error('Normal display asset differs');
+    }
     const content=await loadSourceContentCatalog({root,runtime:resolve(root,'analysis/raw/portable/running-preview'),delivery:destination,files,declaration});
     const path=resolve(destination,'source-content-catalog.json');await writeFile(path,content.projectionBytes);
     sourceCatalogPin=content.projectionPin;await add(sourceCatalogPin.url,path,'application/json',content.projectionBytes);

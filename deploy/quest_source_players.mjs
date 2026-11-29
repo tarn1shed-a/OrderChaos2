@@ -6,6 +6,10 @@ import {createWorldCharacterMaterialHost} from '/world-character-peer-v1/materia
 import {createWorldNormalActorFactory} from '/world-own-air-actors-v3/entry.mjs';
 import {createPlayerChoiceScene} from '/__delivery/player_choice_scene.mjs';
 import {createSourceResourceScope} from '/__delivery/source_actor_lifecycle.mjs';
+import {createSourceNormalClock} from '/__delivery/source_normal_clock.mjs';
+import {loadSourceNormalLibrary,createSourceNormalPoseWriter} from '/__delivery/source_normal_resources.mjs';
+
+class NormalDisplayEpoch{}
 
 export async function createQuestSourcePlayers({THREE,renderer,scene,camera,sourceMap,origin,registry,catalog,
   readScope,loadBytes,decodeTexture,createCharacterFactory,characterAnimationState,disposeCharacterAnimation,
@@ -16,7 +20,7 @@ export async function createQuestSourcePlayers({THREE,renderer,scene,camera,sour
   const enabled=new Set(enabledBodyKeys),ownAirBodyKeys=enabledBodyKeys.filter(k=>catalog.definitions[k].normal.mode==='own-air');
   const initial=readScope(),owner=initial?.owner,mapGeneration=initial?.mapGeneration,contextGeneration=initial?.contextGeneration;
   let disposed=false,failed=false,host=null,actors=null,factory=null,hostPromise=null,actorEpoch=0,released=false;
-  const baseInputs=new Map(),airInputs=new Map(),reported=new WeakSet(),resourceRetries=new Map();
+  const baseInputs=new Map(),airInputs=new Map(),reported=new WeakSet(),resourceRetries=new Map(),normalLibraries=new Map(),normalActors=new Map();
   const current=()=>{const s=readScope();return !disposed&&!failed&&s?.active===true&&s.owner===owner&&s.mapGeneration===mapGeneration&&s.contextGeneration===contextGeneration&&s.scene===scene&&s.renderer===renderer&&s.sourceMap===sourceMap;};
   const resources=createSourceResourceScope({current});
   const retryable=error=>error?.retryable===true||(error instanceof AggregateError&&error.errors.length>0&&error.errors.every(retryable));
@@ -43,6 +47,13 @@ export async function createQuestSourcePlayers({THREE,renderer,scene,camera,sour
       airInputs.set(options.bodyKey,input);return input;
     },{dispose:input=>input.dispose(),priority:1});
   }
+  function loadNormal(row){
+    if(!row.normalDisplay)return null;
+    return loadResource('normal:'+row.normalDisplay.bank.sha256,async({current,signal})=>{
+      const library=await loadSourceNormalLibrary({definition:row,current,loadBytes:url=>loadBytes(url,{signal}),crypto});
+      normalLibraries.set(row.bodyKey,library);return library;
+    },{dispose:library=>library.dispose(),priority:0});
+  }
   function prepareFactory(input){
     if(!hostPromise){
       hostPromise=(async()=>{
@@ -68,11 +79,25 @@ export async function createQuestSourcePlayers({THREE,renderer,scene,camera,sour
   function dispose(){if(disposed)return;disposed=true;release();}
   if(!current())throw Error('World owner expired before source loading');
   actors=createPlayerChoiceScene({actors:{async create(record,{current:actorCurrent,definition:row}){
-    const input=await loadInputs({bodyKey:row.bodyKey,mode:row.normal.mode});
+    const [input,library]=await Promise.all([loadInputs({bodyKey:row.bodyKey,mode:row.normal.mode}),loadNormal(row)]);
     if(!current()||!actorCurrent())return null;
     const create=await prepareFactory(input);
     if(!current()||!actorCurrent())return null;
-    return create(record,{current:()=>current()&&actorCurrent(),actorEpoch:++actorEpoch});
+    const live=()=>current()&&actorCurrent(),view=await create(record,{current:live,actorEpoch:++actorEpoch});
+    if(!view||!library)return view;
+    if(!live()){view.dispose();return null;}
+    const epoch=new NormalDisplayEpoch(),clock=createSourceNormalClock({expected:library.expected,actorEpoch:epoch});
+    let writer;
+    try{writer=createSourceNormalPoseWriter({body:view.body,input,library,characterAnimationState,current:live});}
+    catch(error){clock.dispose();view.dispose();throw error;}
+    const state={view,clock,writer,library,epoch,live,latest:record,frames:0,fallbackFrames:0,lastReason:'no-normal-snapshot',disposed:false};
+    normalActors.set(record.id,state);
+    return Object.freeze({body:view.body,
+      apply(next){view.apply(next);state.latest=next;
+        const accepted=clock.accept(next.sourceNormalDisplay,{actorEpoch:epoch});state.lastReason=accepted.reason;return true;},
+      dispose(){if(state.disposed)return false;state.disposed=true;if(normalActors.get(record.id)===state)normalActors.delete(record.id);clock.dispose();writer.dispose();return view.dispose();},
+      inspect:()=>({...view.inspect(),normalDisplay:{...clock.inspect(),writes:writer.inspect().writes}}),
+      get latestIdentity(){return view.latestIdentity;}});
   }},resolve:definition,install,update,remove,readReady:a=>a.view.inspect().clientReady===true,onError:fault});
   return Object.freeze({
     accepts,
@@ -90,11 +115,22 @@ export async function createQuestSourcePlayers({THREE,renderer,scene,camera,sour
     },
     clear(){actors.clear();},
     isPlayable:actors.isPlayable,
+    advanceFrame(milliseconds){
+      if(!current())return;
+      for(const state of normalActors.values()){
+        if(state.disposed||!state.live())continue;
+        const projected=state.clock.advance(milliseconds,{actorEpoch:state.epoch});state.lastReason=projected.reason;
+        if(!projected.projected){state.fallbackFrames++;continue;}
+        try{state.writer.apply(state.library.sample(projected.sampleInput));state.frames++;}
+        catch(error){state.lastReason=error.message;state.clock.suspend();state.view.apply(state.latest);state.fallbackFrames++;}
+      }
+    },
     beforeRender(token){if(!current()||!host)return false;try{host.prepareBeforeWorldRender(token);return true;}catch(error){fault(error);return false;}},
     afterRender(token){if(!current()||!host)return;try{host.afterWorldRender(token);actors.refreshReadiness();}catch(error){fault(error);}},
     dispose,
     async drain(){await actors.drain();await resources.drain();await hostPromise?.catch(()=>{});},
     inspect:()=>({disposed,failed,current:current(),actors:actors.inspect(),lifecycle:actors.inspectLifecycle(),resources:resources.inspect(),
-      factory:factory?.inspect()??null,inputs:[...baseInputs.values(),...airInputs.values()].map(i=>i.inspect()),serverAdmission:false}),
+      factory:factory?.inspect()??null,inputs:[...baseInputs.values(),...airInputs.values()].map(i=>i.inspect()),serverAdmission:false,
+      normalDisplay:{libraries:normalLibraries.size,actors:[...normalActors].map(([id,s])=>({id,...s.clock.inspect(),frames:s.frames,writes:s.writer.inspect().writes,fallbackFrames:s.fallbackFrames,reason:s.lastReason}))}}),
   });
 }

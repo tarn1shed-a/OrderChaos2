@@ -1,6 +1,7 @@
 // Ordinary-quest compatible world. Original map/models/UI are retained;
 // camera, mouse input, HTTP DTO binding and visibility are web host adapters.
 import * as THREE from '/vendor/three.module.js';
+import {createSourceSessionAttemptDeadline,createSourceSessionInputFlow} from '/__delivery/source_session_client.mjs';
 import {createSourceEntry} from '/__delivery/entry_ui.mjs';
 import {createQuestUI} from '/__delivery/quest_ui.mjs';
 import {createQuestTracking} from '/__delivery/quest_tracking.mjs';
@@ -23,6 +24,9 @@ async function texture(url){if(!textureCache.has(url))textureCache.set(url,textu
 let renderer,scene,camera,origin,bounds,world,sourceMap,actorAssets,playerFactory,profile,questUI,questTracking,entry,skills;
 let npcProjection,npcMarkerSession=null,npcMarkerAttempt=-1,npcMarkerPending=null,npcPageLive=true,npcPageEpoch=0;
 let socket,identity,selfId,connected=false,ready=false,generation=0,players=[],questState=null,character=null;
+let sessionId=null,resumeSession=null,connectionRequest=null,lastStateAt=0,handoffUnconfirmedUntil=0;
+const attemptDeadline=createSourceSessionAttemptDeadline({readCurrent:()=>({socket,generation}),timeoutMs:45000});
+const inputFlow=createSourceSessionInputFlow({readCurrent:()=>({socket,generation}),transmit:(ws,data)=>ws.send(JSON.stringify(data))});
 let cameraYaw=.65,cameraPitch=.58,cameraDistance=12,lastFrame=performance.now(),serverOffset=0;
 const focus=new THREE.Vector3(),avatars=new Map(),actors=new Map(),objects=new Map(),keys=new Set();
 const raycaster=new THREE.Raycaster(),pointerNDC=new THREE.Vector2();let pointer=null,destination=null,interactionBusy=false;
@@ -32,7 +36,7 @@ let sourcePlayers=null,sourcePlayerRegistry=null,sourceWorldContext=0,sourceWorl
 const sourceWorldOwner={};
 const room=new URLSearchParams(location.search).get('room')?.slice(0,16)||'QUEST-01';
 const note=message=>{if($('load-note')){$('load-note').textContent=String(message||'');$('load-note').hidden=!message;}};
-const send=data=>{if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify(data));};
+const send=data=>inputFlow.send(data);
 const me=()=>players.find(p=>p.id===selfId);
 const blocked=()=>!connected||skills?.isOpen||!playerPlayable||!!document.querySelector('.source-entry:not([hidden]),.compatible-source-mission:not([hidden])')||
   ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName);
@@ -45,11 +49,11 @@ function sourcePosition(p){
 function localPosition(p){const point=sourcePosition(p);return point?.sub(origin);}
 function logicalPosition(point){return {x:(point.x-bounds.min[0])/(bounds.max[0]-bounds.min[0])*world.width,y:(point.z-bounds.min[2])/(bounds.max[2]-bounds.min[2])*world.height};}
 async function api(path,data={}){
-  if(!identity)throw Error('请先选择角色');
-  const caller=identity.characterId,connection=generation;
-  const r=await fetch('/__quests/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({identity,...data}),cache:'no-store'});
+  if(!identity||!sessionId)throw Error('请先选择角色');
+  const caller=identity.characterId,connection=generation,session=sessionId;
+  const r=await fetch('/__quests/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({identity,...data,sessionId:session}),cache:'no-store'});
   const v=await r.json();
-  if(!connected||identity?.characterId!==caller||generation!==connection)throw Error('角色连接已变更，请重新打开任务。');
+  if(!connected||identity?.characterId!==caller||generation!==connection||sessionId!==session)throw Error('角色连接已变更，请重新打开任务。');
   if(!r.ok)throw Error(v.error||'任务请求失败');
   if(v.state)applyQuestState(v.state);
   if(path==='query'&&v.info?.questId===461&&npcMarkerSession)npcProjection?.receiveQuery(npcMarkerSession,{...v,info:compatibleInfo(v.info)});
@@ -172,28 +176,43 @@ function syncPlayerReadiness(){
   $('field-actions').hidden=!next;$('touch-controls').hidden=!next;$('field-interaction').disabled=!next;$('field-quests').disabled=!next||profile.quests.every(q=>questState?.completedQuestIds?.includes(q.id));
   if(next){note('');skills?.sync();}else stop();
 }
-function clearConnection(){playerPlayable=false;invalidateCollection();gatherPresenter?.invalidate();gatherRoomKey=null;interactionEpoch++;interactionBusy=false;npcProjection?.invalidate();npcMarkerSession=null;npcMarkerAttempt=-1;npcMarkerPending=null;connected=false;selfId=null;players=[];questState=null;skills?.disconnect();stop();questUI?.invalidate();
+function clearConnection(){inputFlow.clear();attemptDeadline.clear();sessionId=null;playerPlayable=false;invalidateCollection();gatherPresenter?.invalidate();gatherRoomKey=null;interactionEpoch++;interactionBusy=false;npcProjection?.invalidate();npcMarkerSession=null;npcMarkerAttempt=-1;npcMarkerPending=null;connected=false;selfId=null;players=[];questState=null;skills?.disconnect();stop();questUI?.invalidate();
   questTracking?.clear();
   sourcePlayers?.clear();
   for(const a of avatars.values()){disposeCharacterAnimation(a.body);a.root.removeFromParent();}avatars.clear();
   for(const view of objects.values())view.instance.root.visible=false;
   $('field-hud').hidden=true;$('field-actions').hidden=true;$('touch-controls').hidden=true;$('field-quests').disabled=true;
 }
-function connect(name,credentials,profession){
+function connect(name,credentials,profession,recovery=null){
   if(!ready)return;clearTimeout(retryTimer);const token=++generation;socket?.close();clearConnection();
+  const previous=resumeSession?.characterId===credentials.characterId?{sessionId:resumeSession.sessionId,resumeSessionToken:resumeSession.resumeSessionToken}:undefined;
+  if(resumeSession?.characterId!==credentials.characterId){resumeSession=null;handoffUnconfirmedUntil=0;}
+  connectionRequest={name,credentials:{...credentials},profession};
   identity={characterId:credentials.characterId,resumeToken:credentials.resumeToken};note('正在连接…');
   const ws=new WebSocket(new URL('/ws',location.href).href.replace(/^http/,'ws'));socket=ws;let denied=false;
-  ws.addEventListener('open',()=>{if(token===generation)send({type:'join',scene:'resources',mapWindow:'heaven-landing',room,name,profession,...identity});});
+  attemptDeadline.begin({socket:ws,generation:token,onTimeout:()=>{
+    if(token!==generation||socket!==ws||denied)return;
+    const next=recovery??{startedAt:performance.now()};
+    if(previous)handoffUnconfirmedUntil=performance.now()+35000;
+    generation++;clearConnection();ws.close();note('连接中断，正在重连…');
+    clearTimeout(retryTimer);retryTimer=setTimeout(()=>connect(name,credentials,profession,next),300);
+  }});
+  ws.addEventListener('open',()=>{if(token===generation)send({type:'join',scene:'resources',mapWindow:'heaven-landing',room,name,profession,...identity,...(previous?{resumeFromSession:previous}:{})});});
   ws.addEventListener('message',async event=>{
     if(token!==generation||socket!==ws)return;let msg;try{msg=JSON.parse(event.data);}catch{return;}
     if(msg.type==='welcome'){
+      attemptDeadline.welcome(ws,token);
+      if(!/^[a-f0-9]{64}$/.test(msg.sessionId)||!/^[a-f0-9]{64}$/.test(msg.resumeSessionToken)){denied=true;ws.close();entry.error('连接资料未就绪，请刷新后重试。');return;}
       if(msg.character?.sourceAvatar?sourceWorldFailed||!sourcePlayers?.accepts(msg.character):msg.character?.appearance&&(msg.character.appearance.race!==2||msg.character.appearance.gender!==1)){
         denied=true;ws.close();entry.error('这个角色的原模型尚未接入当前地图，请选择已支持的角色。');openEntry();return;
       }
+      sessionId=msg.sessionId;resumeSession={characterId:msg.character.id,sessionId:msg.sessionId,resumeSessionToken:msg.resumeSessionToken};handoffUnconfirmedUntil=0;lastStateAt=performance.now();
       selfId=msg.id;world=msg.world;character=msg.character;identity={characterId:msg.character.id,resumeToken:msg.resumeToken};gatherRoomKey='resources:ordinary-map:'+msg.room;connected=true;if(npcProjection){npcMarkerSession=npcProjection.beginSession();npcMarkerAttempt=-1;}entry.hide();skills?.sync();
       $('session-open').hidden=true;syncPlayerReadiness();
       note('正在加载角色…');canvas.focus({preventScroll:true});try{await api('state');}catch(error){if(token===generation&&socket===ws)note(error.message);}
     }else if(msg.type==='state'){
+      inputFlow.observeState(ws,token);
+      lastStateAt=performance.now();
       players=msg.players||[];if(msg.serverTime)serverOffset=msg.serverTime-Date.now();syncPlayers(msg.serverTime||Date.now());
       gatherPresenter?.receive(msg.questGather);
       if(collectionAttempt?.id)for(const row of msg.questGather?.records||[]){const e=row.kind==='event'?row.event:null;
@@ -201,11 +220,15 @@ function connect(name,credentials,profession){
           gatherUI?.end(e.scope,'interrupt');collectionAttempt.cancelled=true;clearTimeout(collectionAttempt.timer);collectionAttempt.wake?.();
         }}
       if(msg.questState)applyQuestState(msg.questState);
-    }else if(msg.type==='error'){denied=true;note(msg.message);entry.error(msg.message);openEntry();}
+    }else if(msg.type==='error'){
+      const unconfirmed=msg.code==='SESSION_PROOF_INVALID'&&previous&&recovery&&performance.now()<handoffUnconfirmedUntil;
+      if(unconfirmed||msg.code==='SESSION_BUSY'&&msg.retryable===true&&recovery&&!previous&&performance.now()-recovery.startedAt<35000){note('正在恢复连接…');ws.close();}
+      else{denied=true;note(msg.message);entry.error(msg.message);openEntry();}
+    }
     else if(msg.type==='notice')note(msg.message);
   });
-  ws.addEventListener('close',()=>{if(token!==generation)return;clearConnection();
-    if(!denied&&!(sourceWorldFailed&&character?.sourceAvatar)){note('连接中断，正在重连…');retryTimer=setTimeout(()=>connect(name,credentials,profession),1500);}else openEntry();});
+  ws.addEventListener('close',event=>{if(token!==generation||socket!==ws)return;if(event.code===4001)denied=true;clearConnection();
+    if(!denied&&!(sourceWorldFailed&&character?.sourceAvatar)){note('连接中断，正在重连…');const next=recovery??{startedAt:performance.now()};retryTimer=setTimeout(()=>connect(name,credentials,profession,next),300);}else openEntry();});
 }
 async function loadSourcePlayers(){
   if(document.documentElement.dataset.sourceHumanFemaleWorld!=='1')return;
@@ -353,6 +376,9 @@ function draw(now){
   if(canvas.width!==Math.round(w*pixel)||canvas.height!==Math.round(h*pixel)){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
   for(const a of avatars.values()){a.root.position.lerp(a.target,1-Math.exp(-dt*16));if(a.source)continue;updateCharacterAnimation(a.body,dt,a.motion,Date.now()+serverOffset);
     const pose=characterAnimationState(a.body);a.body.position.y=pose?.jumpWorldMotion?0:pose?.jumpHeight||0;}
+  // Our display scheduler advances source properties before the existing
+  // Gather override. No original gameplay callback is replayed in the browser.
+  sourcePlayers?.advanceFrame(dt*1000);
   gatherPresenter?.afterBaseUpdate();
   for(const view of actors.values())view.instance.update(dt);
   const self=avatars.get(selfId);if(self)focus.lerp(self.root.position.clone().add(new THREE.Vector3(0,1,0)),1-Math.exp(-dt*10));
@@ -386,7 +412,9 @@ canvas.addEventListener('pointermove',e=>{if(!pointer||pointer.id!==e.pointerId)
 canvas.addEventListener('pointerup',e=>{if(pointer?.id!==e.pointerId)return;if(!pointer.moved&&pointer.button===0)pick(e);pointer=null;});
 canvas.addEventListener('pointercancel',()=>{pointer=null;});canvas.addEventListener('wheel',e=>{if(blocked())return;e.preventDefault();cameraDistance=Math.max(3,Math.min(36,cameraDistance*Math.exp(e.deltaY*.001)));},{passive:false});
 setInterval(()=>{
-  if(!connected||document.hidden)return;const player=me();if(blocked()||!player||player.hp<=0){send({type:'input',x:0,y:0});return;}
+  if(!connected||document.hidden)return;
+  if(connectionRequest&&performance.now()-lastStateAt>3000){const r=connectionRequest;connect(r.name,r.credentials,r.profession,{startedAt:performance.now()});return;}
+  const player=me();if(blocked()||!player||player.hp<=0){send({type:'input',x:0,y:0});return;}
   const right=joystickInput.active?joystickInput.x:Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
   const back=joystickInput.active?joystickInput.y:Number(keys.has('KeyS')||keys.has('ArrowDown'))-Number(keys.has('KeyW')||keys.has('ArrowUp'));
   let x=right*Math.cos(cameraYaw)+back*Math.sin(cameraYaw),y=-right*Math.sin(cameraYaw)+back*Math.cos(cameraYaw);

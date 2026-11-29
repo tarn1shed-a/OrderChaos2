@@ -17,6 +17,8 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r tools/requirements-resources.txt -r tools/requirements-native.txt
       - run: python tools/deployment_tests.py
+      - run: python tools/delivery_support_tests.py
+      - run: python tools/source_normal_display_state_tests.py
       - run: python deploy/test_runtime_transport.py
       - run: python tools/runtime_transport_context_tests.py
       - run: python tools/source_runtime_resources_tests.py
@@ -280,6 +282,8 @@ jobs:
       - run: node --test deploy/source_resource_reader_tests.mjs
       - run: node deploy/source_content_build.mjs --check
       - run: node --test tools/source_actor_lifecycle_tests.mjs deploy/source_content_catalog_tests.mjs deploy/source_content_runtime_tests.mjs deploy/source_content_build_tests.mjs
+      - name: Shared display clocks and authenticated reconnect flow
+        run: node --test deploy/source_normal_clock_tests.mjs deploy/source_normal_transport_tests.mjs deploy/source_session_tests.mjs deploy/source_session_client_tests.mjs deploy/source_session_http_tests.mjs
       - run: python deploy/test_bootstrap_image_bundle.py
       - run: node --test tools/tutorial_terrain_groups_delivery_tests.mjs
       - run: python tools/source_human_pose_worker_tests.py

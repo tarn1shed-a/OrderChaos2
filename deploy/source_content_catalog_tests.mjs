@@ -7,6 +7,41 @@ import {fixture,digest,meta} from './testdata/source_content_fixture.mjs';
 
 const build=f=>buildSourceContentCatalog(f);
 
+function displayFixture(){
+ const f=fixture();f.declaration.content.format='oc2-source-world-content-v2';
+ f.declaration.content.runtimeEntries={normal15:'tools/source_normal_display_v1/worker_human_female.py','own-air':'tools/source_normal_display_v1/worker_own.py'};
+ for(const path of Object.values(f.declaration.content.runtimeEntries))f.declaration.files[path]=digest(983);
+ f.declaration.content.normalDisplay={format:'oc2-normal-display-assets-v1',composition:{specialParents:[-1,0,1,2],specialBlendWeights:[0,Math.fround(.33),Math.fround(.67),1]},
+  banks:f.registryProfile.bodies.map((b,i)=>({bodyKey:b.key,target:'deploy/normal-display-assets/'+b.key+'.json.gz',url:'/assets/source-normal-display/'+b.key+'.json.gz',
+   ...meta(300+i),uncompressedSHA256:digest(500+i),uncompressedBytes:200,bindingId:f.normals[b.key].policy.bindingId,
+   motionSHA256:f.normals[b.key].policy.motionSHA256,animationSHA256:digest(600+i),maskSemanticSHA256:digest(700+i)}))};
+ return f;
+}
+test('the display directory projects each bank through the same body identity without leaking private targets',()=>{
+ const f=displayFixture(),c=build(f),p=c.browserProjection;assert.equal(p.format,'oc2-source-content-catalog-projection-v2');
+ for(const body of f.registryProfile.bodies){const d=p.definitions[body.key],r=f.declaration.content.normalDisplay.banks.find(r=>r.bodyKey===body.key);
+  assert.equal(d.normalDisplay.bank.sha256,r.sha256);assert.equal(d.normalDisplay.expected.bindingId,d.normal.bindingId);
+  assert.equal(d.normalDisplay.bank.target,undefined);assert.equal(p.resources[r.url].bytes,r.bytes);
+ }
+ assert.deepEqual(readSourceContentCatalogProjection(p),p);
+});
+test('display metadata refuses a foreign binding, undeclared bank, unknown composition or private target escape',()=>{
+ for(const change of [f=>f.declaration.content.normalDisplay.banks[0].bindingId=digest(999),
+   f=>f.declaration.content.normalDisplay.banks.pop(),f=>f.declaration.content.normalDisplay.composition.specialParents[0]=0,
+   f=>f.declaration.content.normalDisplay.banks[0].target='deploy/../secret']){
+  const f=displayFixture();change(f);assert.throws(()=>build(f));
+ }
+ const p=structuredClone(build(displayFixture()).browserProjection);p.definitions['human-female'].normalDisplay.bank.sha256=digest(999);
+ assert.throws(()=>readSourceContentCatalogProjection(p));
+});
+
+test('runtime wrappers stay in the declared closure and cannot replace a frozen predecessor',()=>{
+ const f=displayFixture(),path=Object.keys(f.latestPlan.newRootFiles).find(k=>k.startsWith('tools/'));
+ f.declaration.files[path]=digest(982);assert.throws(()=>build(f),/closure differ/);
+ const g=displayFixture();g.declaration.content.runtimeEntries.normal15='tools/unlisted.py';assert.throws(()=>build(g),/runtime entry/);
+ const h=displayFixture();h.declaration.content.runtimeEntries.normal15=h.declaration.content.runtimeEntries['own-air'];assert.throws(()=>build(h),/distinct/);
+});
+
 test('one original registry drives all choices, both native formats and their distinct Gather data',()=>{
   const f=fixture(),c=build(f);
   assert.deepEqual(c.bodyKeys,PLAYER_CHOICE_BODY_DEFINITIONS.map(r=>r.key));

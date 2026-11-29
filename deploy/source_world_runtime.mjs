@@ -10,6 +10,7 @@ import {stageHumanFemalePendingServer} from './source_world_pending_stage.mjs';
 import {verifyHumanFemaleWorldAssets} from './source_world_assets.mjs';
 import {SOURCE_WORLD_BODY_KEYS} from './source_world_bodies.mjs';
 import {createPinnedResourceReader} from './source_resource_reader.mjs';
+import {createSourceNormalDisplayBridge} from './source_normal_bridge.mjs';
 
 import {loadSourceContentCatalog} from './source_content_runtime.mjs';
 
@@ -40,6 +41,11 @@ export async function loadSourceWorldRuntime({root,runtime,enabledBodyKeys=['hum
   function readURL(row){return resourceReader.readBytes(pinURL(row));}
   const content=await loadSourceContentCatalog({root,runtime,delivery,files:index.files,reader:resourceReader});
   const {catalog,declaration:sourceCode,latestPlan,plans}=content;
+  const normalWorker=mode=>{
+    const path=sourceCode.content.runtimeEntries?.[mode];
+    if(!path||!sourceCode.files[path])throw Error('Declared normal worker entry required');
+    return resolve(root,path);
+  };
   readURL(content.projectionPin);
   const planPin=sourceCode.content.plans.assets;
   const planBytes=new Uint8Array(resourceReader.readBytes({...planPin,path:resolve(runtime,planPin.path)}));
@@ -86,7 +92,7 @@ export async function loadSourceWorldRuntime({root,runtime,enabledBodyKeys=['hum
   const eightKeys=Object.keys(latestPlan.bodies);
   if(eightKeys.length!==SOURCE_WORLD_BODY_KEYS.length-1||eightKeys.some(key=>key==='human-female'||!SOURCE_WORLD_BODY_KEYS.includes(key)||latest.getNormalContract(key)?.mode!=='own-air'))throw Error('Compiled own-body index differs from supported world bodies');
   const eightDescriptors=latest.readWorldEightRuntimeDescriptors(eightKeys,{runtimeRoot:runtime});
-  const eightConfig=JSON.parse(readFileSync(resolve(runtime,latestPlan.materializer.configPrefix+'rpc-'+eightKeys.join('-')+'.json'),'utf8'));
+  const eightConfig={...JSON.parse(readFileSync(resolve(runtime,latestPlan.materializer.configPrefix+'rpc-'+eightKeys.join('-')+'.json'),'utf8')),worker:normalWorker('own-air')};
   let gather=null,route=null;
   const gatherRows=new Map();
   if(gatherEnabled){
@@ -115,8 +121,12 @@ export async function loadSourceWorldRuntime({root,runtime,enabledBodyKeys=['hum
       const makeAssembly=latest.createNineBodyRouteAssembly;
       const assembly=makeAssembly({registry,admission,contractSet,
         humanProfile:ownProfile,eightDescriptors,enabledBodyKeys,creationKeys:enabledBodyKeys,startupPrepareKeys:[],
-        createFemaleInputFactory:entry.createFemaleActionsInputFactory,createSharedOwnAirInputBridge:latest.createSharedOwnAirInputBridge,
-        loadHumanFemaleMotion:({entryPosition,options})=>nativeMotion.createQuestMotion({...config,worker:resolve(root,'tools/source_gather_seed_v1/worker_native_init_v1.py')},threadURL,entryPosition,options),
+        createFemaleInputFactory:options=>{
+          const make=entry.createFemaleActionsInputFactory(options);
+          return ports=>createSourceNormalDisplayBridge(make,ports,{registry,getContract:latest.getNormalContract});
+        },
+        createSharedOwnAirInputBridge:ports=>createSourceNormalDisplayBridge(latest.createSharedOwnAirInputBridge,ports,{registry,getContract:latest.getNormalContract}),
+        loadHumanFemaleMotion:({entryPosition,options})=>nativeMotion.createQuestMotion({...config,worker:normalWorker('normal15')},threadURL,entryPosition,options),
         loadEightNativePort({bodyKey}={}){if(bodyKey!==undefined&&!eightKeys.includes(bodyKey))throw Error('Actual configured first body required');const rpc=new transport.NativeQuestRPC(eightConfig,threadURL);try{return{rpc,info:rpc.request('init',bodyKey===undefined?{}:{bodyKey}),bindQuestMotion:latest.bindQuestMotion};}catch(error){rpc.close();throw error;}},
         canGather:ws=>gatherEnabled&&gather?.canPresent(ws)===true,
         readGatherHost:()=>gather,

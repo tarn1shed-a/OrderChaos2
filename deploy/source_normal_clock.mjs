@@ -1,0 +1,153 @@
+// Browser display adaptation. The caller owns rAF and supplies its frame delta.
+// Whole milliseconds are released from a local fractional accumulator to the
+// original clock/blend kernels. This accumulator is NOT source clock carry.
+// Server normal operations retain marker/RNG, action selection and authority.
+import {advanceOriginalCallbackFreeClock} from './source_clock_advance.mjs';
+import {createOriginalNormalCompletionClock} from './source_normal_finish_clock.mjs';
+
+const F=Math.fround,OLD_CAP=F(.99),EPSILON=2**-23;
+const plain=v=>v!==null&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype;
+const opaque=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&!plain(v)&&Object.getPrototypeOf(v)!==null;
+const finiteF32=v=>typeof v==='number'&&Number.isFinite(v)&&Object.is(v,F(v));
+const uint=(v,max=0xffffffff)=>Number.isSafeInteger(v)&&v>=0&&v<=max;
+const digest=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+const fail=reason=>{throw Error(reason);};
+function bits(v){const a=new ArrayBuffer(4),d=new DataView(a);d.setFloat32(0,v,true);return d.getUint32(0,true).toString(16).padStart(8,'0');}
+class DisplayHandle{}
+
+// Original 3312c4..33138c, S9=1, cap=1df79ec, epsilon=1df79e8.
+// No new transition is started. A zero-weight previous child remains present.
+export function advanceOriginalNormalBlend(input,milliseconds){
+ if(!plain(input)||!uint(milliseconds,0x7fffffff)||!uint(input.durationMs,0x7fffffff)||!uint(input.remainingMs,input.durationMs)||
+    ![1,2].includes(input.validWeightCount)||!Array.isArray(input.weights)||input.weights.length!==2||
+    input.weights.some(v=>!finiteF32(v)||v<0||v>1)||F(input.weights[0]+input.weights[1])!==1||
+    input.validWeightCount===1&&(input.weights[0]!==1||input.weights[1]!==0))fail('unsupported-original-blend');
+ let remaining=input.remainingMs,weights=[...input.weights];
+ if(remaining>=1&&input.validWeightCount>=2){
+  remaining=Math.max(remaining-milliseconds,0);
+  const old=input.durationMs>=1?F(Math.min(F(F(remaining)/F(input.durationMs)),OLD_CAP)):0;
+  weights=[F(1-old),old];
+ }
+ return {...input,remainingMs:remaining,weights,weightBits:weights.map(bits),activeWeightCount:weights.filter(v=>v>EPSILON).length};
+}
+
+function readClock(slot,binding,channel,queueHandle){
+ if(slot===null){if(binding!==null)fail('stale-clock-binding');return null;}
+ if(!plain(slot)||typeof slot.clip!=='string'||!slot.clip||!plain(slot.clock)||!plain(binding)||
+    ![0,1].includes(binding.finishedByte)||!plain(binding.finishBinding)||binding.markerBinding!==null)fail('unsupported-clock-binding');
+ const c=slot.clock,f=binding.finishBinding;
+ if(f.covered!==true||f.channel!==channel||typeof f.sameQueue!=='boolean'||![null,'0x32b210','0x32b24c'].includes(f.function)||
+    f.function!==null&&(f.function!==['0x32b210','0x32b24c'][channel]||f.sameQueue!==true))fail('unsupported-finish-binding');
+ for(const key of ['currentMs','rangeStartMs','rangeEndMs','speed','carryMs']){
+  if(!finiteF32(c[key])||c[key==='speed'?'speedBits':key.replace('Ms','Bits')]!==bits(c[key]))fail('changed-clock-f32');
+ }
+ if(c.rangeCount!==1||c.rangeIndex!==0||c.carryBits!=='00000000'||typeof c.loop!=='boolean'||
+    c.rangeStartMs>c.rangeEndMs||c.currentMs<c.rangeStartMs||c.currentMs>c.rangeEndMs)fail('unsupported-clock-range');
+ const handle=new DisplayHandle(),fn=f.function;
+ const state={currentMs:c.currentMs,rangeStartMs:c.rangeStartMs,rangeEndMs:c.rangeEndMs,
+  speed:c.speed,carryMs:c.carryMs,loop:c.loop,finished:!!binding.finishedByte,
+  onTimeChange:'none',onFinish:fn===null?'none':fn};
+ let advance;
+ if(fn===null)advance=delta=>({clock:advanceOriginalCallbackFreeClock(state,delta),queueState:null,finishCalls:[],writes:[]});
+ else{
+  const observed={clock:handle,queue:queueHandle,channel,finishFunction:fn,finishArgument:queueHandle,markerObject:null,notifyFunction:null};
+  const kernel=createOriginalNormalCompletionClock({readBinding:h=>h===handle?observed:null});
+  advance=(delta,queueState)=>kernel.advance(state,delta,{clock:handle,queue:queueHandle,channel,queueState});
+ }
+ return {clip:slot.clip,state,fn,advance};
+}
+
+/** Pure per-actor display state. It never supplies nativeReady or a game event. */
+export function createSourceNormalClock({expected,actorEpoch}={}){
+ if(!plain(expected)||typeof expected.bodyKey!=='string'||!expected.bodyKey||
+    !digest(expected.bindingId)||!digest(expected.motionSHA256)||!opaque(actorEpoch))fail('explicit-normal-display-owner-required');
+ const identity={bodyKey:expected.bodyKey,bindingId:expected.bindingId,motionSHA256:expected.motionSHA256};
+ const retiredLifetimes=new Set();
+ let disposed=false,paused=false,model=null,lastLifetime=null,lastSequence=null,lastActorKey=null,lastNativeEpoch=null,fraction=0,held=false,lastReason='no-normal-snapshot';
+ const owned=epoch=>!disposed&&epoch===actorEpoch;
+ function input(){
+  return {...identity,layers:model.layers.map(layer=>({
+   current:layer.current?{clip:layer.current.clip,absoluteTimeMs:layer.current.state.currentMs}:null,
+   previous:layer.blend.validWeightCount===2&&layer.previous?{clip:layer.previous.clip,absoluteTimeMs:layer.previous.state.currentMs}:null,
+   weights:[...layer.blend.weights],
+  }))};
+ }
+ function result(projected,reason,queueEffects=[]){return {projected,reason,sampleInput:projected?input():null,
+  queueEffects,awaitingSnapshot:projected&&held,lifetimeId:lastLifetime,operationSequence:lastSequence};}
+ function accept(snapshot,{actorEpoch:epoch}={}){
+  if(!owned(epoch))return {accepted:false,...result(false,'expired-display-owner')};
+  try{
+   if(!plain(snapshot)||snapshot.format!=='oc2-source-normal-display-v1'||typeof snapshot.lifetimeId!=='string'||!snapshot.lifetimeId||
+      !uint(snapshot.operationSequence,Number.MAX_SAFE_INTEGER)||!plain(snapshot.state))fail('invalid-normal-snapshot');
+   const lifetime=snapshot.lifetimeId,sequence=snapshot.operationSequence,s=snapshot.state;
+   if(retiredLifetimes.has(lifetime))return {accepted:false,...result(!!model&&!paused,'retired-normal-lifetime')};
+   if(lifetime===lastLifetime&&sequence<=lastSequence)return {accepted:false,...result(!!model&&!paused,lastReason)};
+   if(s.format!=='oc2-normal-display-state-v1'||s.bodyKey!==identity.bodyKey||s.bindingId!==identity.bindingId||
+      s.sourceMotion?.sha256!==identity.motionSHA256||s.sourceMotion?.key!==identity.bodyKey||
+      typeof s.actorKey!=='string'||!s.actorKey||s.observation?.cut!=='after-successful-normal-operation'||
+      !uint(s.observation.nativeEpoch,Number.MAX_SAFE_INTEGER)||!Array.isArray(s.layers)||s.layers.length!==2)fail('changed-normal-source-identity');
+   if(lastLifetime!==null&&lifetime!==lastLifetime)retiredLifetimes.add(lastLifetime);
+   if(lifetime===lastLifetime&&(lastActorKey!==s.actorKey||lastNativeEpoch!==s.observation.nativeEpoch))fail('changed-normal-owner-without-lifetime');
+   lastActorKey=s.actorKey;lastNativeEpoch=s.observation.nativeEpoch;
+   lastLifetime=lifetime;lastSequence=sequence;fraction=0;held=false;paused=false;model=null;
+   if(snapshot.capabilities?.clockProjection!==true||snapshot.capabilities?.serverPoseRequired!==false||
+      !Array.isArray(snapshot.capabilities?.unsupportedCallbacks)||snapshot.capabilities.unsupportedCallbacks.length!==0)fail('server-pose-required');
+   const q=snapshot.queue;
+   if(!plain(q)||!uint(q.channelCountRawByte,255)||!Array.isArray(q.requestFlagsBytes)||q.requestFlagsBytes.length!==2||
+      q.requestFlagsBytes.some(v=>!uint(v,255))||!Array.isArray(q.selectedFlagsU32)||q.selectedFlagsU32.length!==2||
+      q.selectedFlagsU32.some(v=>!uint(v))||!Array.isArray(snapshot.bindings)||snapshot.bindings.length!==2)fail('invalid-normal-queue');
+   const queueHandle=new DisplayHandle(),layers=s.layers.map((layer,channel)=>{
+    const b=snapshot.bindings[channel];
+    if(layer.channel!==channel||!plain(b)||b.channel!==channel)fail('unordered-normal-channel');
+    const blend=advanceOriginalNormalBlend(layer.blend,0);
+    if(!Array.isArray(layer.blend.weightBits)||layer.blend.weightBits.length!==2||layer.blend.weightBits.some((x,i)=>x!==bits(layer.blend.weights[i])))fail('changed-blend-f32');
+    // Preserve the actual cut weights. A zero-delta validation must not
+    // manufacture an extra original blend tick at the snapshot boundary.
+    blend.weights=[...layer.blend.weights];blend.weightBits=[...layer.blend.weightBits];
+    const current=readClock(layer.current,b.current,channel,queueHandle),previous=readClock(layer.previous,b.previous,channel,queueHandle);
+    if(!current||blend.validWeightCount===2&&!previous)fail('missing-normal-child');
+    return {channel,current,previous,blend,queueState:{channel,countByte:q.channelCountRawByte,
+     requestFlagsU32:q.selectedFlagsU32[channel],queueFlagByte:q.requestFlagsBytes[channel]}};
+   });
+   model={actorKey:s.actorKey,nativeEpoch:s.observation.nativeEpoch,layers};
+   held=layers.some(l=>(l.queueState.queueFlagByte&0x11)!==0);
+   lastReason=held?'awaiting-source-selection':'normal-clock-ready';
+   return {accepted:true,...result(true,lastReason)};
+  }catch(error){model=null;paused=true;lastReason=error.message;return {accepted:false,...result(false,lastReason)};}
+ }
+ function advance(deltaMs,{actorEpoch:epoch}={}){
+  if(!owned(epoch))return result(false,'expired-display-owner');
+  if(!model||paused)return result(false,lastReason);
+  if(typeof deltaMs!=='number'||!Number.isFinite(deltaMs)||deltaMs<0)return result(false,'invalid-display-frame-delta');
+  if(held)return result(true,'awaiting-source-selection');
+  const elapsed=fraction+deltaMs,milliseconds=Math.floor(elapsed);
+  if(!uint(milliseconds,0x7fffffff))return result(false,'unsupported-display-frame-gap');
+  fraction=elapsed-milliseconds;
+  if(milliseconds===0)return result(true,'normal-clock-ready');
+  const delta=F(milliseconds),queueEffects=[];
+  try{
+   for(const layer of model.layers){
+    for(const child of [layer.current,layer.previous]){
+     if(child===null)continue;
+     const next=child.advance(delta,layer.queueState);
+     // Kernels expose flags in addition to their input fields. Only the
+     // original exact nine state fields feed the next scalar operation.
+     for(const key of ['currentMs','carryMs','finished'])child.state[key]=next.clock[key];
+     if(next.queueState)layer.queueState=next.queueState;
+     if(next.finishCalls.length)queueEffects.push({channel:layer.channel,finishCalls:next.finishCalls,writes:next.writes,
+       queueFlagByte:layer.queueState.queueFlagByte});
+    }
+    layer.blend=advanceOriginalNormalBlend(layer.blend,milliseconds);
+   }
+   held=model.layers.some(l=>(l.queueState.queueFlagByte&0x11)!==0);
+   lastReason=held?'awaiting-source-selection':'normal-clock-ready';
+   return result(true,lastReason,queueEffects);
+  }catch(error){paused=true;lastReason=error.message;return result(false,lastReason);}
+ }
+ return Object.freeze({accept,advance,
+  suspend(){if(disposed)return false;paused=true;lastReason='normal-display-suspended';fraction=0;return true;},
+  dispose(){if(disposed)return false;disposed=true;model=null;retiredLifetimes.clear();return true;},
+  inspect:()=>({disposed,paused,hasSnapshot:!!model,lifetimeId:lastLifetime,operationSequence:lastSequence,awaitingSnapshot:held,
+   providesNativeReady:false,providesActionSelection:false}),
+ });
+}

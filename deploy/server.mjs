@@ -6,6 +6,7 @@ import {pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
 import {installDelivery} from './static_delivery.mjs';
 import {sourceWorldBodies} from './source_world_bodies.mjs';
+import {stageSourceSessionServer} from './source_session_stage.mjs';
 import {writeFileSync} from 'node:fs';
 import {entryServer,trialRoleManager,installEntryManagement} from './entry_manage.mjs';
 import {installEntryRead} from './entry_read.mjs';
@@ -54,6 +55,7 @@ serverSource=stageInspectorServer(sourceWorld?sourceWorld.stagePlayerChoice(serv
 if(ordinaryQuestLayer)serverSource=stageOrdinaryQuestServer(serverSource);
 if(sourceWorld)serverSource=sourceWorld.stageServer(serverSource);
 serverSource=stageFixedStepServer(serverSource);
+serverSource=stageSourceSessionServer(serverSource);
 writeFileSync(observed,serverSource);
 const {createGameServer}=await import(observed);
 const loadTutorialMotion=()=>configureTrialEntry(loadNativeWindowCollision(new URL('native-physics.json',base)));

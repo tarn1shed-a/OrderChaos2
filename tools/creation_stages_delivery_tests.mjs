@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync}from'node:fs';
+import {spawnSync}from'node:child_process';
+import {fileURLToPath}from'node:url';
 import {CREATION_STAGES_PROFILE,CREATION_STAGES_PROFILE_V2,CREATION_STAGES_DELIVERY_FORMAT,STAGE_CONTRACT_URL,STAGE_CONTRACT_SHA256,RACE_PROFILE,validateCreationStagesDelivery}from'../deploy/creation_stages_profile.mjs';
 import {prepareCreationStagesDelivery}from'../deploy/creation_stages_delivery.mjs';
 import {selectCreationProfile}from'../deploy/prepare_delivery.mjs';
@@ -49,9 +51,13 @@ test('new previews remain on demand; game map/NPC/task loading order is preserve
  assert.equal(next.scope.creationPreviewChangesPlayableRaces,false);
 });
 test('Docker source closure includes reviewed runtime helpers without original asset globs',()=>{
- const root=new URL('../',import.meta.url),ignore=readFileSync(new URL('.dockerignore',root),'utf8'),pack=readFileSync(new URL('tools/package_deployment.py',root),'utf8');
+ const root=new URL('../',import.meta.url),ignore=readFileSync(new URL('.dockerignore',root),'utf8');
+ const packed=spawnSync(process.env.PYTHON||'python3',['-c',
+  'import json,sys;from pathlib import Path;sys.path.insert(0,"tools");import package_deployment as p;print(json.dumps(p.delivery_support_sources(json.loads(Path("tools/source_world_python.json").read_text()))))'],
+  {cwd:fileURLToPath(root),encoding:'utf8'});
+ assert.equal(packed.status,0,packed.stderr);const support=JSON.parse(packed.stdout);
  for(const n of ['stage_switch.mjs','actor_v2.mjs','actor_v3.mjs','material_v2.mjs']){
-  assert(ignore.includes('!tools/creation_class_stage/'+n));assert(pack.includes('tools/creation_class_stage/'+n));
+  assert(ignore.includes('!tools/creation_class_stage/'+n));assert(support.includes('tools/creation_class_stage/'+n));
  }
  assert(!ignore.includes('!analysis/raw/'));assert(!ignore.includes('!game-data/'));
 });

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
+import {createSourceSessionInputFlow} from '../deploy/source_session_client.mjs';
 
 // Execute the actual client source at its DOM/clock/Three interfaces. These
 // tests do not load original art or manufacture a native actor/quest result.
@@ -10,6 +11,7 @@ function fragment(from,to){const a=source.indexOf(from),b=source.indexOf(to,a);a
 const coordinates=fragment('function sourcePosition(', '\nasync function api(');
 const timer=fragment('setInterval(()=>{\n  if(!connected', '\nsetInterval(()=>{if(connected');
 const sync=fragment('function syncPlayers(', '\nfunction syncPlayerReadiness(');
+const send=fragment('const send=', '\nconst me=');
 class Vector3{
  constructor(x=0,y=0,z=0){Object.assign(this,{x,y,z});}
  sub(v){this.x-=v.x;this.y-=v.y;this.z-=v.z;return this;}
@@ -26,12 +28,30 @@ test('click input follows physical ground direction across square and rectangula
   const x=f.bounds.min[0]+20,z=f.bounds.min[2]+20,p={...logical(f,x,z),worldY:2,hp:100};
   for(const [dx,dz]of [[1,1],[-3,4],[5,-2]]){
    let gatherCancelled=0;
-   const sent=[],ctx={...f,THREE:{Vector3},connected:true,document:{hidden:false},me:()=>p,blocked:()=>false,
-    gatherIntent:{cancel(){gatherCancelled++;}},joystickInput:{active:false},keys:new Set(),cameraYaw:0,destination:{source:{x:x+dx,z:z+dz},stopDistance:.35},send:v=>sent.push(v),setInterval:fn=>ctx.tick=fn};
-   vm.runInNewContext(coordinates+'\n'+timer,ctx);ctx.tick();
+   const sent=[],socket={readyState:1},ctx={...f,THREE:{Vector3},connected:true,document:{hidden:false},me:()=>p,blocked:()=>false,
+    socket,generation:1,connectionRequest:null,performance:{now:()=>1000},lastStateAt:1000,
+    gatherIntent:{cancel(){gatherCancelled++;}},joystickInput:{active:false},keys:new Set(),cameraYaw:0,destination:{source:{x:x+dx,z:z+dz},stopDistance:.35},setInterval:fn=>ctx.tick=fn};
+   ctx.inputFlow=createSourceSessionInputFlow({readCurrent:()=>ctx,transmit:(actual,data)=>{assert.equal(actual,socket);sent.push(data);}});
+   ctx.inputFlow.observeState(socket,ctx.generation);
+   vm.runInNewContext(coordinates+'\n'+send+'\n'+timer,ctx);ctx.tick();
    close(sent[0].x,dx/Math.hypot(dx,dz));close(sent[0].y,dz/Math.hypot(dx,dz));assert.equal(gatherCancelled,1);
+   ctx.tick();assert.equal(sent.length,1,'The timer cannot queue duplicate movement without a new state');
+   ctx.inputFlow.observeState(socket,ctx.generation);ctx.tick();assert.equal(sent.length,2);
   }
  }
+});
+
+test('stale state recovery runs before coordinate movement can consume another credit',()=>{
+ const f=frame(),socket={readyState:1},sent=[],recovery=[];
+ const request={name:'fixture',credentials:{characterId:'role-fixture'},profession:1};
+ const ctx={...f,THREE:{Vector3},connected:true,document:{hidden:false},socket,generation:1,
+  connectionRequest:request,performance:{now:()=>4001},lastStateAt:1000,
+  connect:(...args)=>recovery.push(args),setInterval:fn=>ctx.tick=fn};
+ ctx.inputFlow=createSourceSessionInputFlow({readCurrent:()=>ctx,transmit:(_socket,data)=>sent.push(data)});
+ ctx.inputFlow.observeState(socket,ctx.generation);
+ vm.runInNewContext(coordinates+'\n'+send+'\n'+timer,ctx);ctx.tick();
+ assert.equal(sent.length,0);assert.equal(recovery.length,1);
+ assert.equal(recovery[0][0],request.name);assert.equal(recovery[0][1],request.credentials);assert.equal(recovery[0][2],request.profession);assert.equal(recovery[0][3].startedAt,4001);
 });
 
 test('animation distance and heading use rendered source units, not unequal logical axes',()=>{

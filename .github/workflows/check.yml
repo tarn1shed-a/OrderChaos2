@@ -192,6 +192,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Local map browser identity, drafts and read-only resource boundaries
+        run: node --test tools/map_browser/model_tests.mjs tools/map_browser/server_tests.mjs
       - name: Source NPC872 and original638 sampler public boundaries
         run: |
           node tools/ordinary_npc872_tests.mjs --public-only

@@ -5,12 +5,13 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {randomBytes} from 'node:crypto';
 import {createCatalog,safePath,hash} from './catalog.mjs';
 import {emptyDraft,validateDraft} from './model.mjs';
+import {createCharacterCatalog} from '../character_browser/catalog.mjs';
 const HERE=dirname(fileURLToPath(import.meta.url)),ROOT=resolve(HERE,'../..');
 export const DEFAULT_OPTIONS=Object.freeze({runtime:resolve(ROOT,'analysis/raw/map-browser-20261202-v1/runtime'),draftDir:resolve(ROOT,'analysis/raw/map-browser-20261202-v1/drafts'),port:8940});
 const types={'.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.wasm':'application/wasm'};
 export async function createMapBrowserServer({runtime,draftDir,port=8940}={}){
  runtime=await realpath(runtime);
- const catalog=await createCatalog(runtime),publicRoot=resolve(runtime,'prototype/public');
+ const catalog=await createCatalog(runtime),publicRoot=resolve(runtime,'prototype/public');let characterCatalog;
  await mkdir(draftDir,{recursive:true,mode:0o700});if((await lstat(draftDir)).isSymbolicLink())throw Error('草稿目录不能是符号链接');
  const json=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(body));};
  const server=http.createServer(async(req,res)=>{
@@ -20,6 +21,10 @@ export async function createMapBrowserServer({runtime,draftDir,port=8940}={}){
    if(path==='/favicon.ico'&&req.method==='GET'){res.writeHead(204);res.end();return;}
    if(path==='/api/catalog'&&req.method==='GET'){
     json(res,200,{format:catalog.format,summary:catalog.summary,maps:catalog.maps.map(({objects,...m})=>({...m,objectCount:objects.length}))});return;
+   }
+   if(path==='/api/characters'&&req.method==='GET'){
+    if(!characterCatalog)characterCatalog=createCharacterCatalog(runtime).catch(e=>{characterCatalog=null;throw e;});
+    json(res,200,await characterCatalog);return;
    }
    if(path==='/api/assets'&&req.method==='GET'){
     const q=(url.searchParams.get('q')??'').toLowerCase(),kind=url.searchParams.get('kind'),rows=catalog.assets.filter(a=>(!kind||a.kind===kind)&&a.name.toLowerCase().includes(q));json(res,200,{total:rows.length,assets:rows.slice(0,200)});return;
@@ -44,6 +49,9 @@ export async function createMapBrowserServer({runtime,draftDir,port=8940}={}){
    if(!['GET','HEAD'].includes(req.method)){json(res,405,{error:'没有游戏写入接口'});return;}
    let file;
    if(path==='/')file=resolve(HERE,'index.html');
+   else if(path==='/characters/'||path==='/characters')file=resolve(ROOT,'tools/character_browser/index.html');
+   else if(/^\/characters\/(?:app\.mjs|actor\.mjs|style\.css)$/.test(path))file=resolve(ROOT,'tools/character_browser',path.slice(12));
+   else if(/^\/adapters\/(?:attribute_preview|attribute_state)\.mjs$/.test(path))file=resolve(ROOT,'deploy',path.slice(10));
    else if(['/app.mjs','/style.css','/scene.mjs','/camera.mjs','/model.mjs','/tutorial-template.mjs'].includes(path))file=resolve(HERE,path.slice(1));
    else if(path.startsWith('/assets/'))file=safePath(catalog.converted,path.slice(8));
    else if(path.startsWith('/vendor/'))file=safePath(resolve(ROOT,'deploy/node_modules/three/build'),path.slice(8));

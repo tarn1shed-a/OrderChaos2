@@ -10,4 +10,4 @@ if [[ ! -x "$map_browser_node" ]]; then
   read -r "map_browser_reply?按回车关闭"
   exit 1
 fi
-exec "$map_browser_node" "$map_browser_dir/launch.mjs"
+exec "$map_browser_node" "$map_browser_dir/launch.mjs" "$@"

@@ -26,6 +26,9 @@ test('tool HTTP has no game account/save routes; draft write requires current so
  options.body=JSON.stringify({...history.export(),manifestSHA256:'b'.repeat(64)});assert.equal((await fetch(f.url+'/api/draft/dawnwatch',options)).status,400);
  assert.deepEqual(await readFile(resolve(f.converted,'source-ordinary-quest-map1/manifest.json')),source);assert.deepEqual(await readdir(f.draftDir),['dawnwatch.json']);
  assert.equal((await fetch(f.url+'/__entry/create',{method:'POST',body:'{}'})).status,405);assert.equal((await fetch(f.url+'/data/saves/characters.json')).status,404);
+ assert.equal((await fetch(f.url+'/characters/')).status,200);assert.equal((await fetch(f.url+'/characters/actor.mjs')).status,200);
+ assert.equal((await fetch(f.url+'/adapters/attribute_preview.mjs')).status,200);
+ assert.equal((await fetch(f.url+'/api/characters',{method:'POST',body:'{}'})).status,405);
 });
 test('resource traversal, symlink escape and a foreign Host cannot read local files',async t=>{
  const f=await fixture(t);await writeFile(resolve(f.root,'private.txt'),'private fixture');await symlink(resolve(f.root,'private.txt'),resolve(f.converted,'escape.json'));

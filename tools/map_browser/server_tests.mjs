@@ -13,7 +13,7 @@ async function fixture(t){
   await writeFile(resolve(dir,'manifest.json'),JSON.stringify({world,terrain,[type]:[{url:'/assets/'+folder+'/model.json',model:'model/wall.bdae',instances:rows}]}));
   await writeFile(resolve(dir,'terrain.json'),JSON.stringify({bounds:{min:[0,0,0],max:[64,10,64]},sourceTiles:[{tile:[0,0]}]}));
  }
- const app=await createMapBrowserServer({runtime,draftDir,port:0});t.after(async()=>{await app.close();await rm(root,{recursive:true,force:true});});return {...app,root,runtime,converted,draftDir};
+ const app=await createMapBrowserServer({runtime,draftDir,port:0,actionIndex:resolve(root,'missing-actions.json')});t.after(async()=>{await app.close();await rm(root,{recursive:true,force:true});});return {...app,root,runtime,converted,draftDir};
 }
 test('tool HTTP has no game account/save routes; draft write requires current source and same origin',async t=>{
  const f=await fixture(t),catalog=await(await fetch(f.url+'/api/catalog')).json();assert.equal(catalog.maps.length,3);
@@ -29,6 +29,9 @@ test('tool HTTP has no game account/save routes; draft write requires current so
  assert.equal((await fetch(f.url+'/characters/')).status,200);assert.equal((await fetch(f.url+'/characters/actor.mjs')).status,200);
  assert.equal((await fetch(f.url+'/adapters/attribute_preview.mjs')).status,200);
  assert.equal((await fetch(f.url+'/api/characters',{method:'POST',body:'{}'})).status,405);
+ const actions=await(await fetch(f.url+'/api/character-actions')).json();assert.equal(actions.available,false);assert.deepEqual(actions.bodies,[]);
+ assert.equal((await fetch(f.url+'/characters/motion.mjs')).status,200);assert.equal((await fetch(f.url+'/adapters/source-property-math-v1.mjs')).status,200);
+ assert.equal((await fetch(f.url+'/api/character-actions/0%3A0/1',{method:'POST'})).status,405);
 });
 test('resource traversal, symlink escape and a foreign Host cannot read local files',async t=>{
  const f=await fixture(t);await writeFile(resolve(f.root,'private.txt'),'private fixture');await symlink(resolve(f.root,'private.txt'),resolve(f.converted,'escape.json'));

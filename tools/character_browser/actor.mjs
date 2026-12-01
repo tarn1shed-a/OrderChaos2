@@ -48,6 +48,19 @@ export async function loadCharacterPreview(entry,{signal}={}){
   const conditionalReady=entry.conditional?source.completeElfConditionalPreview(THREE,{manifest,data,preview:actor}):null;
   actor.root.updateMatrixWorld(true);
   return {...actor,data,entry,conditionalReady,dispose,defaultVisible:actor.meshes.map(m=>m.visible),
+   previewBounds(){
+    actor.root.updateMatrixWorld(true);const box=new THREE.Box3();
+    for(let i=0;i<actor.meshes.length;i++)if(manifest.visibleMeshIndices.includes(i)){
+     const mesh=actor.meshes[i];mesh.computeBoundingBox();box.union(mesh.boundingBox.clone().applyMatrix4(mesh.matrixWorld));
+    }return box;
+   },
+   resetIdle(){
+    // Returning from a direct source-property preview must invalidate Three's
+    // previous idle write cache before the same original idle is sampled again.
+    actor.mixer.stopAllAction();
+    for(let i=0;i<actor.nodes.length;i++){const n=data.rig.nodes[i],node=actor.nodes[i];node.position.fromArray(n.position);node.quaternion.fromArray(n.quaternion);node.scale.fromArray(n.scale);}
+    actor.action.reset().play();actor.mixer.setTime(0);actor.root.updateMatrixWorld(true);
+   },
    sample(seconds){actor.mixer.setTime(seconds);actor.root.updateMatrixWorld(true);},
    bindPose(){for(let i=0;i<actor.nodes.length;i++){const node=actor.nodes[i],n=data.rig.nodes[i];node.position.fromArray(n.position);node.quaternion.fromArray(n.quaternion);node.scale.fromArray(n.scale);}actor.root.updateMatrixWorld(true);},
   };

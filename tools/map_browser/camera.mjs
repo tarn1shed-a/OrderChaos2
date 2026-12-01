@@ -1,5 +1,5 @@
 import * as THREE from '/vendor/three.module.js';
-export function createCameraNavigation(canvas,camera,{onPick=()=>{},framePitch=.65}={}){
+export function createCameraNavigation(canvas,camera,{onPick=()=>{},framePitch=.65,fitPadding=null}={}){
  const target=new THREE.Vector3(),keys=new Set();let yaw=.65,pitch=.65,distance=150,pointer=null;
  const update=()=>{camera.position.copy(target).add(new THREE.Vector3(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).multiplyScalar(distance));camera.lookAt(target);camera.updateMatrixWorld();};
  canvas.addEventListener('contextmenu',e=>e.preventDefault());
@@ -15,7 +15,9 @@ export function createCameraNavigation(canvas,camera,{onPick=()=>{},framePitch=.
  return {target,update,
   tick(dt){if(!keys.size)return;const s=Math.max(2,distance*.45)*dt*(keys.has('ShiftLeft')||keys.has('ShiftRight')?3:1),x=Number(keys.has('KeyD'))-Number(keys.has('KeyA')),z=Number(keys.has('KeyS'))-Number(keys.has('KeyW'));
    target.x+=(x*Math.cos(yaw)+z*Math.sin(yaw))*s;target.z+=(-x*Math.sin(yaw)+z*Math.cos(yaw))*s;target.y+=(Number(keys.has('KeyE'))-Number(keys.has('KeyQ')))*s;update();},
-  frame(box){const center=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3());target.copy(center);distance=Math.max(4,Math.max(size.x,size.y,size.z)*1.15);pitch=framePitch;update();},
+  frame(box){const center=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3());target.copy(center);
+   if(fitPadding!==null){const halfAngle=Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov/2))*Math.min(1,camera.aspect));distance=Math.max(.2,size.length()*.5/Math.sin(halfAngle)*fitPadding);}
+   else distance=Math.max(4,Math.max(size.x,size.y,size.z)*1.15);pitch=framePitch;update();},
   focus(box){const center=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3());target.copy(center);distance=Math.max(3,Math.max(size.x,size.y,size.z)*1.8);update();},
   top(){pitch=1.56;yaw=0;update();},
  };

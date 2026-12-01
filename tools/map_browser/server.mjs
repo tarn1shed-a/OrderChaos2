@@ -6,12 +6,13 @@ import {randomBytes} from 'node:crypto';
 import {createCatalog,safePath,hash} from './catalog.mjs';
 import {emptyDraft,validateDraft} from './model.mjs';
 import {createCharacterCatalog} from '../character_browser/catalog.mjs';
+import {createActionProvider} from '../character_browser/actions.mjs';
 const HERE=dirname(fileURLToPath(import.meta.url)),ROOT=resolve(HERE,'../..');
-export const DEFAULT_OPTIONS=Object.freeze({runtime:resolve(ROOT,'analysis/raw/map-browser-20261202-v1/runtime'),draftDir:resolve(ROOT,'analysis/raw/map-browser-20261202-v1/drafts'),port:8940});
+export const DEFAULT_OPTIONS=Object.freeze({runtime:resolve(ROOT,'analysis/raw/map-browser-20261202-v1/runtime'),draftDir:resolve(ROOT,'analysis/raw/map-browser-20261202-v1/drafts'),actionIndex:resolve(ROOT,'analysis/raw/character-actions-20261202-v1/index.json'),port:8940});
 const types={'.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.wasm':'application/wasm'};
-export async function createMapBrowserServer({runtime,draftDir,port=8940}={}){
+export async function createMapBrowserServer({runtime,draftDir,actionIndex=DEFAULT_OPTIONS.actionIndex,port=8940}={}){
  runtime=await realpath(runtime);
- const catalog=await createCatalog(runtime),publicRoot=resolve(runtime,'prototype/public');let characterCatalog;
+ const catalog=await createCatalog(runtime),publicRoot=resolve(runtime,'prototype/public'),actions=createActionProvider(actionIndex);let characterCatalog;
  await mkdir(draftDir,{recursive:true,mode:0o700});if((await lstat(draftDir)).isSymbolicLink())throw Error('草稿目录不能是符号链接');
  const json=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(body));};
  const server=http.createServer(async(req,res)=>{
@@ -25,6 +26,11 @@ export async function createMapBrowserServer({runtime,draftDir,port=8940}={}){
    if(path==='/api/characters'&&req.method==='GET'){
     if(!characterCatalog)characterCatalog=createCharacterCatalog(runtime).catch(e=>{characterCatalog=null;throw e;});
     json(res,200,await characterCatalog);return;
+   }
+   if(path==='/api/character-actions'&&req.method==='GET'){json(res,200,await actions.catalog());return;}
+   const actionRoute=/^\/api\/character-actions\/(\d:\d)\/(\d+)$/.exec(path);
+   if(actionRoute&&req.method==='GET'){
+    const bytes=await actions.clip(actionRoute[1],Number(actionRoute[2]));res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(bytes);return;
    }
    if(path==='/api/assets'&&req.method==='GET'){
     const q=(url.searchParams.get('q')??'').toLowerCase(),kind=url.searchParams.get('kind'),rows=catalog.assets.filter(a=>(!kind||a.kind===kind)&&a.name.toLowerCase().includes(q));json(res,200,{total:rows.length,assets:rows.slice(0,200)});return;
@@ -50,8 +56,8 @@ export async function createMapBrowserServer({runtime,draftDir,port=8940}={}){
    let file;
    if(path==='/')file=resolve(HERE,'index.html');
    else if(path==='/characters/'||path==='/characters')file=resolve(ROOT,'tools/character_browser/index.html');
-   else if(/^\/characters\/(?:app\.mjs|actor\.mjs|style\.css)$/.test(path))file=resolve(ROOT,'tools/character_browser',path.slice(12));
-   else if(/^\/adapters\/(?:attribute_preview|attribute_state)\.mjs$/.test(path))file=resolve(ROOT,'deploy',path.slice(10));
+   else if(/^\/characters\/(?:app\.mjs|actor\.mjs|motion\.mjs|motion_controls\.mjs|style\.css)$/.test(path))file=resolve(ROOT,'tools/character_browser',path.slice(12));
+   else if(/^\/adapters\/(?:attribute_preview|attribute_state|source-property-math-v1)\.mjs$/.test(path))file=resolve(ROOT,'deploy',path.slice(10));
    else if(['/app.mjs','/style.css','/scene.mjs','/camera.mjs','/model.mjs','/tutorial-template.mjs'].includes(path))file=resolve(HERE,path.slice(1));
    else if(path.startsWith('/assets/'))file=safePath(catalog.converted,path.slice(8));
    else if(path.startsWith('/vendor/'))file=safePath(resolve(ROOT,'deploy/node_modules/three/build'),path.slice(8));
@@ -67,10 +73,10 @@ export async function createMapBrowserServer({runtime,draftDir,port=8940}={}){
   }catch(error){if(!res.headersSent)json(res,error.code==='ENOENT'?404:400,{error:error.message});else res.destroy(error);}
  });
  await new Promise((ok,fail)=>{server.once('error',fail);server.listen(port,'127.0.0.1',ok);});
- return {server,catalog,url:`http://127.0.0.1:${server.address().port}`,close:()=>new Promise(ok=>server.close(ok))};
+ return {server,catalog,actionProvider:actions,url:`http://127.0.0.1:${server.address().port}`,close:()=>new Promise(ok=>server.close(ok))};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
- const args=process.argv.slice(2),arg=(n,d)=>{const i=args.indexOf(n);return i<0?d:args[i+1];},runtime=arg('--runtime',DEFAULT_OPTIONS.runtime),draftDir=arg('--draft-dir',DEFAULT_OPTIONS.draftDir);
- const app=await createMapBrowserServer({runtime,draftDir,port:Number(arg('--port',DEFAULT_OPTIONS.port))});console.log(JSON.stringify({url:app.url,maps:app.catalog.maps.length,draftDir,gameServerStarted:false}));
+ const args=process.argv.slice(2),arg=(n,d)=>{const i=args.indexOf(n);return i<0?d:args[i+1];},runtime=arg('--runtime',DEFAULT_OPTIONS.runtime),draftDir=arg('--draft-dir',DEFAULT_OPTIONS.draftDir),actionIndex=arg('--action-index',DEFAULT_OPTIONS.actionIndex);
+ const app=await createMapBrowserServer({runtime,draftDir,actionIndex,port:Number(arg('--port',DEFAULT_OPTIONS.port))});console.log(JSON.stringify({url:app.url,maps:app.catalog.maps.length,draftDir,gameServerStarted:false}));
  for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>app.close().then(()=>process.exit(0)));
 }

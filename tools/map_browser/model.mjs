@@ -9,7 +9,7 @@ export function validateDraft(value,map){
  const available=new Map(map.objects.map(o=>[o.key,o])),seen=new Set();
  for(const row of value.changes){
   if(!only(row,['key','position','quaternion','scale','visible','note'])||!available.has(row.key)||seen.has(row.key)||!vector(row.position,3)||!vector(row.quaternion,4)||!vector(row.scale,3)||typeof row.visible!=='boolean'||typeof row.note!=='string'||row.note.length>500)throw Error('草稿包含无效的对象或变换');
-  if(row.position.some(x=>Math.abs(x)>1e7)||row.scale.some(x=>Math.abs(x)<1e-6||Math.abs(x)>1e5)||Math.abs(Math.hypot(...row.quaternion)-1)>.001)throw Error('坐标、比例或四元数无效');
+  if(row.position.some(x=>Math.abs(x)>1e7)||row.scale.some(x=>x<1e-6||x>1e5)||Math.abs(Math.hypot(...row.quaternion)-1)>.001)throw Error('坐标、正比例或单位四元数无效');
   seen.add(row.key);
  }
  return structuredClone(value);

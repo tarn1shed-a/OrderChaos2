@@ -13,7 +13,7 @@ test('editing a note preserves original coordinate precision; history never muta
 });
 test('a foreign map, stale source manifest, unknown identity or malformed transform fails closed',()=>{
  const h=createDraftHistory(map),key=map.objects[0].key;h.edit(key,{position:[22,1,-190]});const good=h.export();
- for(const bad of [{...good,world:'other'},{...good,manifestSHA256:'b'.repeat(64)},{...good,changes:[{...good.changes[0],key:'7'}]},{...good,changes:[{...good.changes[0],scale:[0,1,1]}]},{...good,changes:[{...good.changes[0],quaternion:[0,0,0,2]}]},{...good,changes:[{...good.changes[0],position:[NaN,0,0]}]},{...good,unexpected:true}])assert.throws(()=>validateDraft(bad,map));
+ for(const bad of [{...good,world:'other'},{...good,manifestSHA256:'b'.repeat(64)},{...good,changes:[{...good.changes[0],key:'7'}]},{...good,changes:[{...good.changes[0],scale:[0,1,1]}]},{...good,changes:[{...good.changes[0],scale:[-1,1,1]}]},{...good,changes:[{...good.changes[0],quaternion:[0,0,0,2]}]},{...good,changes:[{...good.changes[0],position:[NaN,0,0]}]},{...good,unexpected:true}])assert.throws(()=>validateDraft(bad,map));
  assert.deepEqual(validateDraft(good,map),good);
 });
 test('export, load and returned snapshots cannot change internal draft ownership',()=>{

@@ -28,6 +28,10 @@ export async function createMapBrowserServer({runtime,draftDir,actionIndex=DEFAU
     json(res,200,await characterCatalog);return;
    }
    if(path==='/api/character-actions'&&req.method==='GET'){json(res,200,await actions.catalog());return;}
+   const replayRoute=/^\/api\/character-replays\/(\d:\d)\/([a-z0-9-]+)$/.exec(path);
+   if(replayRoute&&req.method==='GET'){
+    const bytes=await actions.replay(replayRoute[1],replayRoute[2]);res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(bytes);return;
+   }
    const actionRoute=/^\/api\/character-actions\/(\d:\d)\/(\d+)$/.exec(path);
    if(actionRoute&&req.method==='GET'){
     const bytes=await actions.clip(actionRoute[1],Number(actionRoute[2]));res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(bytes);return;
@@ -56,7 +60,7 @@ export async function createMapBrowserServer({runtime,draftDir,actionIndex=DEFAU
    let file;
    if(path==='/')file=resolve(HERE,'index.html');
    else if(path==='/characters/'||path==='/characters')file=resolve(ROOT,'tools/character_browser/index.html');
-   else if(/^\/characters\/(?:app\.mjs|actor\.mjs|motion\.mjs|motion_controls\.mjs|style\.css)$/.test(path))file=resolve(ROOT,'tools/character_browser',path.slice(12));
+   else if(/^\/characters\/(?:app\.mjs|actor\.mjs|motion\.mjs|motion_controls\.mjs|pose_replay\.mjs|style\.css)$/.test(path))file=resolve(ROOT,'tools/character_browser',path.slice(12));
    else if(/^\/adapters\/(?:attribute_preview|attribute_state|source-property-math-v1)\.mjs$/.test(path))file=resolve(ROOT,'deploy',path.slice(10));
    else if(['/app.mjs','/style.css','/scene.mjs','/camera.mjs','/model.mjs','/tutorial-template.mjs'].includes(path))file=resolve(HERE,path.slice(1));
    else if(path.startsWith('/assets/'))file=safePath(catalog.converted,path.slice(8));

@@ -13,18 +13,18 @@ const raceNames=['人类','Mendel','精灵','兽人','Kartan'];
 const label=e=>raceNames[e.race]+(e.race===4?'':e.gender===0?' · 男':' · 女');
 const vector=a=>a.map(v=>Number(v).toFixed(6)).join('  ');
 const fail=e=>{$('error').textContent=e.message;$('error').hidden=false;$('loading').hidden=true;$('status').textContent='加载未完成';};
-const motionOption=new Option('选中的原动作','motion');motionOption.disabled=true;$('pose').append(motionOption);
+const motionOption=new Option('当前动作 / 原记录','motion');motionOption.disabled=true;$('pose').append(motionOption);
 const motions=createMotionControls({container:document.querySelector('.timeline'),readActor:()=>actor,onError:e=>{playing=false;fail(e);},onSelect:active=>{
  if(active){$('error').hidden=true;$('status').textContent='人物已就绪 · 原资源只读';}
  motionOption.disabled=!active;pose=active?'motion':'idle';$('pose').value=pose;time=0;playing=true;if(!active)actor?.resetIdle();sample();
  if(actor){
   previewBox=new THREE.Box3();
-  if(active){for(const fraction of [0,.25,.5,.75,1]){active.sample(active.action.duration*fraction);previewBox.union(actor.previewBounds());}active.sample(time);}
+  if(active){for(const fraction of [0,.25,.5,.75,1]){active.sample(active.duration*fraction);previewBox.union(actor.previewBounds());}active.sample(time);}
   else previewBox.copy(actor.previewBounds());
   nav.frame(previewBox);
  }
 }});
-const duration=()=>pose==='motion'&&motions.active?motions.active.action.duration:actor?.data.clips[0].duration??1;
+const duration=()=>pose==='motion'&&motions.active?motions.active.duration:actor?.data.clips[0].duration??1;
 function resize(){const {width,height}=canvas.getBoundingClientRect();if(width&&height){renderer.setSize(width,height,false);camera.aspect=width/height;camera.updateProjectionMatrix();}}
 new ResizeObserver(resize).observe(canvas);
 function controls(ready){for(const id of ['export','play','step','scrub','pose'])$(id).disabled=!ready;$('focus').disabled=!ready||selected===null;}
@@ -51,7 +51,7 @@ function tree(){
   const id=document.createElement('small');id.textContent=String(i).padStart(3,'0');b.append(id,document.createTextNode(n.name));b.onclick=()=>selectNode(i);$('tree').append(b);
  });
 }
-function timeline(){const seconds=duration();$('scrub').max=String(seconds);$('scrub').value=String(time);$('time').textContent=time.toFixed(3)+' / '+seconds.toFixed(3)+' 秒';$('play').textContent=playing?'暂停':'播放';$('play').disabled=!actor||pose==='bind';$('step').disabled=!actor||pose==='bind';$('scrub').disabled=!actor||pose==='bind';}
+function timeline(){const seconds=duration();$('scrub').max=String(seconds);$('scrub').value=String(time);$('time').textContent=time.toFixed(3)+' / '+seconds.toFixed(3)+' 秒';$('play').textContent=playing?'暂停':'播放';$('play').disabled=!actor||pose==='bind';$('step').disabled=!actor||pose==='bind';$('step').textContent=pose==='motion'?motions.active.stepLabel:'前进 1/30 秒';$('scrub').disabled=!actor||pose==='bind';if(pose==='motion')motions.refreshDescription();}
 function sample(){if(!actor)return;if(pose==='bind')actor.bindPose();else if(pose==='motion')motions.active.sample(time);else actor.sample(time);inspect();timeline();}
 async function loadBody(key){
  const entry=catalog.bodies.find(e=>e.key===key);if(!entry)return;const generation=++serial;controller?.abort();controller=new AbortController();
@@ -64,7 +64,7 @@ async function loadBody(key){
   time=0;playing=true;pose='idle';$('pose').value=pose;sample();
   previewBox=actor.previewBounds();nav.frame(previewBox);resize();
   await motions.setActor(actor);if(generation!==serial)return;
-  $('summary').textContent=`${entry.nodes} 个骨架节点 · ${entry.skinBones} 个蒙皮使用节点 · ${motions.definition?.actions.length??entry.clips.length} 个原动作`;
+  $('summary').textContent=`${entry.nodes} 个骨架节点 · ${entry.skinBones} 个蒙皮使用节点 · ${motions.definition?.actions.length??entry.clips.length} 个原动作`+(motions.definition?.replays.length?' · '+motions.definition.replays.length+' 段原记录':'');
   $('node-count').textContent=String(entry.nodes);$('source').textContent=entry.source;$('display-id').textContent=String(entry.displayId);$('source-hash').textContent=entry.sourceSHA256;
   actor.meshes.forEach((m,i)=>{if(!actor.defaultVisible[i])return;const row=document.createElement('label');row.className='mesh';const input=document.createElement('input');input.type='checkbox';input.checked=true;input.id='mesh-'+i;input.onchange=updateView;row.append(input,document.createTextNode(m.name));$('meshes').append(row);});
   tree();updateView();controls(true);selectNode(0);$('loading').hidden=true;$('appearance').hidden=!entry.conditional;$('status').textContent='人物已就绪 · 原资源只读';
@@ -75,7 +75,7 @@ $('search').oninput=tree;$('used-only').onchange=tree;
 $('home').onclick=()=>{if(actor)nav.frame(previewBox??actor.previewBounds());};
 $('focus').onclick=()=>{if(actor&&selected!==null){const p=actor.nodes[selected].getWorldPosition(new THREE.Vector3()),box=new THREE.Box3().setFromCenterAndSize(p,new THREE.Vector3(.3,.3,.3));nav.focus(box);}};
 for(const[id,get,set]of [['skeleton',()=>showSkeleton,v=>showSkeleton=v],['model',()=>showModel,v=>showModel=v],['wireframe',()=>wireframe,v=>wireframe=v]])$(id).onclick=()=>{const value=!get();set(value);$(id).classList.toggle('active',value);$(id).setAttribute('aria-pressed',String(value));updateView();};
-$('play').onclick=()=>{if(time>=duration())time=0;playing=!playing;timeline();};$('step').onclick=()=>{playing=false;time=Math.min(duration(),time+1/30);sample();};
+$('play').onclick=()=>{if(time>=duration())time=0;playing=!playing;timeline();};$('step').onclick=()=>{playing=false;time=pose==='motion'?motions.active.nextTime(time):Math.min(duration(),time+1/30);sample();};
 $('scrub').oninput=()=>{playing=false;time=Number($('scrub').value);sample();};
 $('pose').onchange=()=>{pose=$('pose').value;playing=pose!=='bind';time=0;if(pose==='idle')actor.resetIdle();else actor.bindPose();sample();};
 $('export').onclick=()=>{

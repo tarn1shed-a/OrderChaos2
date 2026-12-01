@@ -16,8 +16,17 @@ export function createActionProvider(indexPath){
  return {
   async catalog(){
    try{const data=await index();return {format:'oc2-character-actions-catalog-v1',available:true,indexSHA256:data.indexSHA256,
-    bodies:data.bodies.map(({key,bodyKey,sourceModelId,source,sourceSHA256,modelSHA256,animation,actions,missing,unboundChannels})=>({key,bodyKey,sourceModelId,source,sourceSHA256,modelSHA256,animationSHA256:animation.sha256,actions,missing,unboundChannels})),scope:data.scope};
+    bodies:data.bodies.map(({key,bodyKey,sourceModelId,source,sourceSHA256,modelSHA256,animation,actions,missing,unboundChannels})=>({key,bodyKey,sourceModelId,source,sourceSHA256,modelSHA256,animationSHA256:animation.sha256,actions,missing,unboundChannels,
+     replays:(data.replays??[]).filter(r=>r.key===key).map(({path,...publicFields})=>publicFields)})),scope:data.scope};
    }catch(e){if(e.code==='ENOENT')return {format:'oc2-character-actions-catalog-v1',available:false,bodies:[],reason:'本机尚未准备原动作目录'};throw e;}
+  },
+  async replay(key,id){
+   const data=await index(),pin=(data.replays??[]).find(r=>r.key===key&&r.id===id);
+   if(!pin)throw Error('当前体型没有这段原执行记录');
+   const bytes=await readFile(pin.path);if(bytes.length!==pin.bytes||hash(bytes)!==pin.sha256)throw Error('原执行记录已发生变化');
+   const descriptor=JSON.parse(bytes).descriptor;
+   if(descriptor.key!==key||descriptor.id!==id||descriptor.modelSHA256!==pin.modelSHA256||descriptor.animationSHA256!==pin.animationSHA256)throw Error('原执行记录身份不匹配');
+   return bytes;
   },
   async clip(key,id){
    const data=await index(),body=data.bodies.find(b=>b.key===key);

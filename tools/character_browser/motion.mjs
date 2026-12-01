@@ -16,7 +16,8 @@ export function bindInspectionMotion(actor,definition,payload){
   const key=track.node+':'+track.type;if(seen.has(key))throw Error('动作重复写入同一骨架属性');seen.add(key);return {track,target};
  });
  actor.bindPose();let disposed=false;
- return {action:declared,tracks:targets.length,unboundChannels:payload.unboundChannels,
+ return {kind:'source-clip',duration:declared.duration,loopRecommended:declared.category==='movement',action:declared,tracks:targets.length,unboundChannels:payload.unboundChannels,stepLabel:'前进 1/30 秒',
+  nextTime(seconds){return Math.min(declared.duration,seconds+1/30);},
   sample(seconds){
    if(disposed)throw Error('动作预览已释放');if(!Number.isFinite(seconds)||seconds<0||seconds>declared.duration)throw Error('动作预览时间越界');
    const absolute=F(Math.min(declared.endMs,Math.max(declared.startMs,declared.startMs+seconds*1000)));
@@ -24,6 +25,9 @@ export function bindInspectionMotion(actor,definition,payload){
    // the same source float32 reader as the game's existing display library.
    const values=targets.map(({track})=>sampleTrack({type:track.type,nativeClock:track.nativeClock},absolute));
    targets.forEach(({track,target},i)=>target[track.type].fromArray(values[i]));actor.root.updateMatrixWorld(true);
-  },dispose(){disposed=true;targets.length=0;},
+  },
+  describe(){return declared.name+' · 原范围 '+declared.startMs+'–'+declared.endMs+' ms';},
+  inspect(){return {kind:'source-clip',animationSHA256:definition.animationSHA256,action:declared,tracks:targets.length,unboundChannels:payload.unboundChannels};},
+  dispose(){disposed=true;targets.length=0;},
  };
 }

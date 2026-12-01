@@ -13,6 +13,17 @@ from action_source import BDAEAnimation, digest, read_pinned
 MOVEMENT = ('walk_forward', 'run_normal_front', 'run_idle', 'swim_idle', 'swim_forward')
 JUMP = ('jump_start', 'jump_start_01', 'jump_air', 'jump_air_drop', 'jump_land', 'jumplandrun')
 
+def category_for(name):
+    if name in MOVEMENT:
+        return 'movement'
+    if name.startswith('jump_') or name == 'jumplandrun':
+        return 'jump'
+    if name.startswith('skill_'):
+        return 'skill'
+    if name.startswith('combat_'):
+        return 'combat'
+    return None
+
 def prepare(runtime, availability, declaration, source_root, normal_banks):
     from map_loading_evidence import Sources
     from skill_attachments import decode_ftable
@@ -61,7 +72,7 @@ def prepare(runtime, availability, declaration, source_root, normal_banks):
         actions = []
         for i, clip in enumerate(ranges):
             n = clip['name']
-            category = 'movement' if n in MOVEMENT else 'jump' if n in JUMP else 'skill' if n.startswith('skill_') else 'combat' if n.startswith('combat_') else None
+            category = category_for(n)
             if category:
                 actions.append({'id':i, **clip, 'category':category, 'duration':(clip['endMs']-clip['startMs'])/1000})
         bodies.append({'key':key,'bodyKey':row['bodyKey'],'sourceModelId':row['currentNormalMotion']['sourceModelId'],

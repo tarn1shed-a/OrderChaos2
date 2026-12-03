@@ -194,6 +194,11 @@ jobs:
           node-version: '22'
       - name: Local map browser identity, drafts and read-only resource boundaries
         run: node --test tools/map_browser/model_tests.mjs tools/map_browser/server_tests.mjs
+      - name: Local quest workbench references, isolated execution and recovery
+        run: |
+          node --test tools/quest_browser/tests.mjs
+          node --check tools/quest_browser/app.mjs
+          python -m py_compile tools/quest_browser/prepare_catalog.py
       - name: Source NPC872 and original638 sampler public boundaries
         run: |
           node tools/ordinary_npc872_tests.mjs --public-only

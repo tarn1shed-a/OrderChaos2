@@ -7,18 +7,21 @@ import {createCatalog,safePath,hash} from './catalog.mjs';
 import {emptyDraft,validateDraft} from './model.mjs';
 import {createCharacterCatalog} from '../character_browser/catalog.mjs';
 import {createActionProvider} from '../character_browser/actions.mjs';
+import {createQuestRoutes} from '../quest_browser/routes.mjs';
 const HERE=dirname(fileURLToPath(import.meta.url)),ROOT=resolve(HERE,'../..');
-export const DEFAULT_OPTIONS=Object.freeze({runtime:resolve(ROOT,'analysis/raw/map-browser-20261202-v1/runtime'),draftDir:resolve(ROOT,'analysis/raw/map-browser-20261202-v1/drafts'),actionIndex:resolve(ROOT,'analysis/raw/character-actions-20261202-v1/index.json'),port:8940});
+export const DEFAULT_OPTIONS=Object.freeze({runtime:resolve(ROOT,'analysis/raw/map-browser-20261202-v1/runtime'),draftDir:resolve(ROOT,'analysis/raw/map-browser-20261202-v1/drafts'),actionIndex:resolve(ROOT,'analysis/raw/character-actions-20261202-v1/index.json'),questIndex:resolve(ROOT,'analysis/raw/quest-workbench-20261203-v1/catalog.json'),sandboxDir:resolve(ROOT,'analysis/raw/quest-workbench-20261203-v1/sessions'),port:8940});
 const types={'.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml','.wasm':'application/wasm'};
-export async function createMapBrowserServer({runtime,draftDir,actionIndex=DEFAULT_OPTIONS.actionIndex,port=8940}={}){
+export async function createMapBrowserServer({runtime,draftDir,actionIndex=DEFAULT_OPTIONS.actionIndex,questIndex=DEFAULT_OPTIONS.questIndex,sandboxDir=DEFAULT_OPTIONS.sandboxDir,port=8940}={}){
  runtime=await realpath(runtime);
  const catalog=await createCatalog(runtime),publicRoot=resolve(runtime,'prototype/public'),actions=createActionProvider(actionIndex);let characterCatalog;
+ const questRoutes=createQuestRoutes({indexPath:questIndex,directory:sandboxDir});
  await mkdir(draftDir,{recursive:true,mode:0o700});if((await lstat(draftDir)).isSymbolicLink())throw Error('草稿目录不能是符号链接');
  const json=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(body));};
  const server=http.createServer(async(req,res)=>{
   try{
    if(req.headers.host!==`127.0.0.1:${server.address().port}`&&req.headers.host!==`localhost:${server.address().port}`){json(res,403,{error:'仅接受本机访问'});return;}
    const url=new URL(req.url,'http://127.0.0.1'),path=decodeURIComponent(url.pathname);
+   if(await questRoutes(req,res,url,json))return;
    if(path==='/favicon.ico'&&req.method==='GET'){res.writeHead(204);res.end();return;}
    if(path==='/api/catalog'&&req.method==='GET'){
     json(res,200,{format:catalog.format,summary:catalog.summary,maps:catalog.maps.map(({objects,...m})=>({...m,objectCount:objects.length}))});return;
@@ -59,6 +62,8 @@ export async function createMapBrowserServer({runtime,draftDir,actionIndex=DEFAU
    if(!['GET','HEAD'].includes(req.method)){json(res,405,{error:'没有游戏写入接口'});return;}
    let file;
    if(path==='/')file=resolve(HERE,'index.html');
+   else if(path==='/tasks/'||path==='/tasks')file=resolve(ROOT,'tools/quest_browser/index.html');
+   else if(/^\/tasks\/(?:app\.mjs|graph\.mjs|style\.css)$/.test(path))file=resolve(ROOT,'tools/quest_browser',path.slice(7));
    else if(path==='/characters/'||path==='/characters')file=resolve(ROOT,'tools/character_browser/index.html');
    else if(/^\/characters\/(?:app\.mjs|actor\.mjs|motion\.mjs|motion_controls\.mjs|pose_replay\.mjs|style\.css)$/.test(path))file=resolve(ROOT,'tools/character_browser',path.slice(12));
    else if(/^\/adapters\/(?:attribute_preview|attribute_state|source-property-math-v1)\.mjs$/.test(path))file=resolve(ROOT,'deploy',path.slice(10));
@@ -81,6 +86,6 @@ export async function createMapBrowserServer({runtime,draftDir,actionIndex=DEFAU
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  const args=process.argv.slice(2),arg=(n,d)=>{const i=args.indexOf(n);return i<0?d:args[i+1];},runtime=arg('--runtime',DEFAULT_OPTIONS.runtime),draftDir=arg('--draft-dir',DEFAULT_OPTIONS.draftDir),actionIndex=arg('--action-index',DEFAULT_OPTIONS.actionIndex);
- const app=await createMapBrowserServer({runtime,draftDir,actionIndex,port:Number(arg('--port',DEFAULT_OPTIONS.port))});console.log(JSON.stringify({url:app.url,maps:app.catalog.maps.length,draftDir,gameServerStarted:false}));
+ const app=await createMapBrowserServer({runtime,draftDir,actionIndex,questIndex:arg('--quest-index',DEFAULT_OPTIONS.questIndex),sandboxDir:arg('--sandbox-dir',DEFAULT_OPTIONS.sandboxDir),port:Number(arg('--port',DEFAULT_OPTIONS.port))});console.log(JSON.stringify({url:app.url,maps:app.catalog.maps.length,draftDir,gameServerStarted:false}));
  for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>app.close().then(()=>process.exit(0)));
 }

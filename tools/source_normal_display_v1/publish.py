@@ -24,6 +24,26 @@ def _hex(value):
     return hex(value) if value else None
 
 
+class _CutMemory:
+    """One synchronous observation only; every unique span is rechecked."""
+    def __init__(self, uc):
+        self.uc, self.reads = uc, {}
+
+    def __call__(self, at, size):
+        key = (at, size)
+        if key not in self.reads:
+            raw = bytes(self.uc.mem_read(at, size))
+            if len(raw) != size:
+                raise ValueError('Short native callback binding observation')
+            self.reads[key] = raw
+        return self.reads[key]
+
+    def verify(self):
+        for (at, size), raw in self.reads.items():
+            if bytes(self.uc.mem_read(at, size)) != raw:
+                raise ValueError('Native callback/queue bytes changed while reading')
+
+
 class NormalDisplayPublisher:
     def __init__(self, *, native_for, read_scope, cut, scope_provider,
                  bind_method, invalidate_method, on_fault):
@@ -60,13 +80,7 @@ class NormalDisplayPublisher:
         lease = self.ledger.for_completed_tick(identity, receipt)
         state = self.cut.read(identity, packet)
         engine, q = receipt.engine, receipt.queue
-        reads = []
-        def memory(at, size):
-            raw = bytes(engine.uc.mem_read(at, size))
-            if len(raw) != size:
-                raise ValueError('Short native callback binding observation')
-            reads.append((at, raw))
-            return raw
+        memory = _CutMemory(engine.uc)
         queue_at = q['engine']
         queue_flags = memory(queue_at + 0x10, 13)
         selected_flags = [struct.unpack('<I', memory(queue_at + at, 4))[0]
@@ -130,9 +144,7 @@ class NormalDisplayPublisher:
             bindings.append(row)
         if self.ledger.for_completed_tick(identity, receipt) is not lease:
             raise ValueError('Native model queue changed while observing bindings')
-        for at, raw in reads:
-            if bytes(engine.uc.mem_read(at, len(raw))) != raw:
-                raise ValueError('Native callback/queue bytes changed while reading')
+        memory.verify()
         entry = self._entry(lease)
         if entry['completedTick'] is not receipt:
             entry['completedTick'] = receipt

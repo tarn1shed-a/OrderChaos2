@@ -54,19 +54,25 @@ test('stale state recovery runs before coordinate movement can consume another c
  assert.equal(recovery[0][0],request.name);assert.equal(recovery[0][1],request.credentials);assert.equal(recovery[0][2],request.profession);assert.equal(recovery[0][3].startedAt,4001);
 });
 
-test('animation distance and heading use rendered source units, not unequal logical axes',()=>{
+test('frozen legacy fallback keeps animation distance and heading in rendered source units',()=>{
  const f=frame(),old={x:-250,y:20},p={id:'one',...logical(f,-249,21),worldY:2,hp:100};
- const actor={target:new Vector3(),body:{rotation:{}},previous:old,lastAt:0},calls=[],sourceCalls=[];
- const sourcePlayer={id:'source-fixture',sourceAvatar:{key:'host-boundary-fixture'}};let gatherChanged=0,readinessChecks=0;
- class Connection{}const connection=new Connection();
- const ctx={...f,THREE:{Vector3},players:[p,sourcePlayer],avatars:new Map([['one',actor]]),
-  connected:true,socket:connection,generation:3,npcPageLive:true,sourcePlayers:{sync:(...args)=>sourceCalls.push(args)},gatherIntent:{changed(){gatherChanged++;}},syncPlayerReadiness(){readinessChecks++;},
-  snapshotMotion:(...args)=>{calls.push(args);return {};},setCharacterEquipment(){},setCharacterLook(){},syncCharacterCombat(){},updateHUD(){},me:()=>p};
+ const actor={target:new Vector3(),body:{rotation:{}},previous:old,lastAt:0},calls=[];
+ const ctx={...f,THREE:{Vector3},players:[p],avatars:new Map([['one',actor]]),sourcePlayers:null,
+  gatherIntent:{changed(){}},syncPlayerReadiness(){},snapshotMotion:(...args)=>{calls.push(args);return {};},
+  setCharacterEquipment(){},setCharacterLook(){},syncCharacterCombat(){},updateHUD(){},me:()=>p};
  vm.runInNewContext(coordinates+'\n'+sync,ctx);vm.runInNewContext('syncPlayers(1000)',ctx);
  close(calls[0][1].x,-249);close(calls[0][1].y,21);assert.equal(calls[0][3],1);
- close(actor.body.rotation.y,Math.PI/4);close(actor.previous.x,-249);close(actor.previous.y,21);
- assert.equal(calls.length,1,'Source actors delegate to their own host, not the legacy coordinate path');
- assert.equal(sourceCalls.length,1);assert.deepEqual(Array.from(sourceCalls[0][0]),[sourcePlayer]);assert.equal(sourceCalls[0][1],1000);
+ close(actor.body.rotation.y,Math.PI/4);close(actor.previous.x,-249);close(actor.previous.y,21);assert.equal(calls.length,1);
+});
+
+test('shared world forwards both record formats once with the actual connection owner',()=>{
+ const p={id:'old',x:10,y:20},sourcePlayer={id:'source-fixture',sourceAvatar:{key:'host-boundary-fixture'}},sourceCalls=[];
+ let gatherChanged=0,readinessChecks=0;class Connection{}const connection=new Connection();
+ const ctx={players:[p,sourcePlayer],connected:true,socket:connection,generation:3,npcPageLive:true,
+  sourcePlayers:{sync:(...args)=>sourceCalls.push(args)},gatherIntent:{changed(){gatherChanged++;}},syncPlayerReadiness(){readinessChecks++;},
+  updateHUD(){},me:()=>p};
+ vm.runInNewContext(sync,ctx);vm.runInNewContext('syncPlayers(1000)',ctx);
+ assert.equal(sourceCalls.length,1);assert.deepEqual(Array.from(sourceCalls[0][0]),[p,sourcePlayer]);assert.equal(sourceCalls[0][1],1000);
  assert.equal(sourceCalls[0][2].connection,connection);assert.equal(sourceCalls[0][2].current(),true);
  ctx.socket=new Connection();assert.equal(sourceCalls[0][2].current(),false);ctx.socket=connection;assert.equal(sourceCalls[0][2].current(),true);
  ctx.generation++;assert.equal(sourceCalls[0][2].current(),false);

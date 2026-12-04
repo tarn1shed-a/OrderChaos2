@@ -125,13 +125,16 @@ export function createSourceEntry({connect,previewURL=null}){
     hide('._QuickLogin');hide('._QuickLoginText'); // native auto-login preference is unavailable; no invented saved setting
     hide('._VersionText');hide('.m_Version'); // native account/runtime version response is not a web version
     for(const[path,key]of [['._QuickLoginBtn.title','GENERAL_QUICK_LOGIN'],['._FaceBookBtn.title','GENERAL_LOGIN_FACEBOOK_BTN'],['._GameCenterBtn.title','GENERAL_LOGIN_GAMECENTER_BTN']])label(path,word(key));
+    // The drawing is visible before the original logo finishes decoding.
+    // Bind once, but keep it unavailable until this screen is fully prepared.
+    const quickLogin=q('._QuickLoginBtn');button(quickLogin,word('GENERAL_QUICK_LOGIN'),choose,true);
     await loginLogo(q('.m_Picture._Picture'),manifest.logo);
     for(const[name,key]of [['_FaceBookBtn','facebook'],['_GameCenterBtn','gamecenter']]){
       image(q('.'+name+'.icon'),manifest.assets['ui/icons/userinterface/'+key+'_0.5x.png']?.url);
       button(q('.'+name),word(name==='_FaceBookBtn'?'GENERAL_LOGIN_FACEBOOK_BTN':'GENERAL_LOGIN_GAMECENTER_BTN')+'（原账号登录不可用）',()=>{},true);
     }
-    button(q('._QuickLoginBtn'),word('GENERAL_QUICK_LOGIN'),choose);
     fitArtwork([screen.querySelector('[data-entry-logo]'),...['._QuickLoginBtn','._GameCenterBtn','._FaceBookBtn'].map(path=>q(path))]);
+    quickLogin.setAttribute('aria-disabled','false');quickLogin.setAttribute('tabindex','0');
   }
   async function choose(){
     if(busy)return;busy=true;

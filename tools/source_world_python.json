@@ -245,8 +245,8 @@
       {
         "url": "/__delivery/quest_source_players.mjs",
         "path": "deploy/quest_source_players.mjs",
-        "bytes": 10631,
-        "sha256": "16256d5b923e7f939cfae632eb3aaa5e89ca867c6c2aa322d005f8b24860ff68"
+        "bytes": 10888,
+        "sha256": "fea5f5242d528559a832f81a735475a26605821499978018fcd24b94a424f26d"
       },
       {
         "url": "/__delivery/source_world_bodies.mjs",
@@ -285,8 +285,8 @@
       {
         "path": "deploy/source_normal_clock.mjs",
         "url": "/__delivery/source_normal_clock.mjs",
-        "sha256": "b88f8e70511e227c6f528ea294d61c634d34c6df7759bd02b2aed190ebeaa100",
-        "bytes": 12964
+        "sha256": "b01cc0cd068d68b8c159e1f03511fb40956da113913360e85900f85bf8a36e15",
+        "bytes": 16218
       },
       {
         "path": "deploy/source_clock_advance.mjs",
@@ -341,6 +341,12 @@
         "path": "deploy/quest_legacy_players.mjs",
         "sha256": "c5865c134e5cfb4b0f547f08a1c3342040d340cd59b9fee9ed0858be8dbe77dc",
         "bytes": 3202
+      },
+      {
+        "path": "deploy/source_display_schedule.mjs",
+        "url": "/__delivery/source_display_schedule.mjs",
+        "sha256": "4decb20438f0b578c63e449bd04c07592a6ab2c8ec583f082efd1c4637b7c323",
+        "bytes": 174
       }
     ],
     "normalDisplay": {

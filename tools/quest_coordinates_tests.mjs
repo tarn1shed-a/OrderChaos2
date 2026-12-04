@@ -57,7 +57,7 @@ test('stale state recovery runs before coordinate movement can consume another c
 test('frozen legacy fallback keeps animation distance and heading in rendered source units',()=>{
  const f=frame(),old={x:-250,y:20},p={id:'one',...logical(f,-249,21),worldY:2,hp:100};
  const actor={target:new Vector3(),body:{rotation:{}},previous:old,lastAt:0},calls=[];
- const ctx={...f,THREE:{Vector3},players:[p],avatars:new Map([['one',actor]]),sourcePlayers:null,
+ const ctx={...f,THREE:{Vector3},players:[p],avatars:new Map([['one',actor]]),sourcePlayers:null,playerDisplayTimes:new WeakMap(),lastStateAt:37,
   gatherIntent:{changed(){}},syncPlayerReadiness(){},snapshotMotion:(...args)=>{calls.push(args);return {};},
   setCharacterEquipment(){},setCharacterLook(){},syncCharacterCombat(){},updateHUD(){},me:()=>p};
  vm.runInNewContext(coordinates+'\n'+sync,ctx);vm.runInNewContext('syncPlayers(1000)',ctx);
@@ -68,11 +68,12 @@ test('frozen legacy fallback keeps animation distance and heading in rendered so
 test('shared world forwards both record formats once with the actual connection owner',()=>{
  const p={id:'old',x:10,y:20},sourcePlayer={id:'source-fixture',sourceAvatar:{key:'host-boundary-fixture'}},sourceCalls=[];
  let gatherChanged=0,readinessChecks=0;class Connection{}const connection=new Connection();
- const ctx={players:[p,sourcePlayer],connected:true,socket:connection,generation:3,npcPageLive:true,
+ const ctx={players:[p,sourcePlayer],connected:true,socket:connection,generation:3,npcPageLive:true,playerDisplayTimes:new WeakMap(),lastStateAt:37,
   sourcePlayers:{sync:(...args)=>sourceCalls.push(args)},gatherIntent:{changed(){gatherChanged++;}},syncPlayerReadiness(){readinessChecks++;},
   updateHUD(){},me:()=>p};
  vm.runInNewContext(sync,ctx);vm.runInNewContext('syncPlayers(1000)',ctx);
  assert.equal(sourceCalls.length,1);assert.deepEqual(Array.from(sourceCalls[0][0]),[p,sourcePlayer]);assert.equal(sourceCalls[0][1],1000);
+ assert.equal(ctx.playerDisplayTimes.get(p),37);assert.equal(ctx.playerDisplayTimes.get(sourcePlayer),37);
  assert.equal(sourceCalls[0][2].connection,connection);assert.equal(sourceCalls[0][2].current(),true);
  ctx.socket=new Connection();assert.equal(sourceCalls[0][2].current(),false);ctx.socket=connection;assert.equal(sourceCalls[0][2].current(),true);
  ctx.generation++;assert.equal(sourceCalls[0][2].current(),false);

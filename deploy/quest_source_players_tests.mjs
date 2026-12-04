@@ -77,7 +77,7 @@ async function fixture({holdActor=false,holdInputs=false,enabledBodyKeys=['human
   return value;
  }};
  const creating=source.namespace.createQuestSourcePlayers({renderer,scene,camera,sourceMap,origin,crypto:webcrypto,registry,catalog:{definitions},
-  readScope:()=>scope,enabledBodyKeys,legacy,loadBytes:async(url,{signal}={})=>{
+  readScope:()=>scope,readDisplayTime:()=>clock.now,enabledBodyKeys,legacy,loadBytes:async(url,{signal}={})=>{
    signals.push(signal);requests.push(url);
    if(failInputOnce&&!inputFailed&&(failInputFor===null||url==='/fixture/'+failInputFor+'.json')){
     inputFailed=true;throw Object.assign(Error('HTTP 503 original resource unavailable'),{status:503,retryable:true});

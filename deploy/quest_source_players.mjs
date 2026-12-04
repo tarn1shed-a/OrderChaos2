@@ -12,10 +12,10 @@ import {loadSourceNormalLibrary,createSourceNormalPoseWriter} from '/__delivery/
 class NormalDisplayEpoch{}
 
 export async function createQuestSourcePlayers({THREE,renderer,scene,camera,sourceMap,origin,registry,catalog,
-  readScope,loadBytes,decodeTexture,createCharacterFactory,characterAnimationState,disposeCharacterAnimation,
+  readScope,readDisplayTime,loadBytes,decodeTexture,createCharacterFactory,characterAnimationState,disposeCharacterAnimation,
   install,update,remove,onError,legacy=null,enabledBodyKeys=Object.keys(catalog?.definitions??{}),crypto=globalThis.crypto}){
   if(typeof readScope!=='function'||registry?.count!==45||typeof registry.check!=='function'||!catalog?.definitions)throw Error('Current world and trusted content directory required');
-  for(const fn of [install,update,remove,onError])if(typeof fn!=='function')throw Error('Explicit existing world ports required');
+  for(const fn of [install,update,remove,onError,readDisplayTime])if(typeof fn!=='function')throw Error('Explicit existing world and monotonic display-time ports required');
   if(!Array.isArray(enabledBodyKeys)||!enabledBodyKeys.length||new Set(enabledBodyKeys).size!==enabledBodyKeys.length||enabledBodyKeys.some(k=>!catalog.definitions[k]))throw Error('Explicit reviewed source bodies required');
   const enabled=new Set(enabledBodyKeys),ownAirBodyKeys=enabledBodyKeys.filter(k=>catalog.definitions[k].normal.mode==='own-air');
   const initial=readScope(),owner=initial?.owner,mapGeneration=initial?.mapGeneration,contextGeneration=initial?.contextGeneration;
@@ -87,15 +87,16 @@ export async function createQuestSourcePlayers({THREE,renderer,scene,camera,sour
     const live=()=>current()&&actorCurrent(),view=await create(record,{current:live,actorEpoch:++actorEpoch});
     if(!view||!library)return view;
     if(!live()){view.dispose();return null;}
-    const epoch=new NormalDisplayEpoch(),clock=createSourceNormalClock({expected:library.expected,actorEpoch:epoch});
+    const epoch=new NormalDisplayEpoch(),clock=createSourceNormalClock({expected:library.expected,actorEpoch:epoch,scheduling:'continuous-display'});
     let writer;
     try{writer=createSourceNormalPoseWriter({body:view.body,input,library,characterAnimationState,current:live});}
     catch(error){clock.dispose();view.dispose();throw error;}
     const state={view,clock,writer,library,epoch,live,latest:record,frames:0,fallbackFrames:0,lastReason:'no-normal-snapshot',disposed:false};
     normalActors.set(record.id,state);
     return Object.freeze({body:view.body,
-      apply(next){view.apply(next);state.latest=next;
-        const accepted=clock.accept(next.sourceNormalDisplay,{actorEpoch:epoch});state.lastReason=accepted.reason;return true;},
+      apply(next){const at=readDisplayTime(next);if(!Number.isFinite(at))throw Error('Actual packet monotonic display timestamp required');
+        view.apply(next);state.latest=next;
+        const accepted=clock.accept(next.sourceNormalDisplay,{actorEpoch:epoch,observedAtMs:at});state.lastReason=accepted.reason;return true;},
       dispose(){if(state.disposed)return false;state.disposed=true;if(normalActors.get(record.id)===state)normalActors.delete(record.id);clock.dispose();writer.dispose();return view.dispose();},
       inspect:()=>({...view.inspect(),normalDisplay:{...clock.inspect(),writes:writer.inspect().writes}}),
       get latestIdentity(){return view.latestIdentity;}});
@@ -116,12 +117,12 @@ export async function createQuestSourcePlayers({THREE,renderer,scene,camera,sour
     },
     clear(){actors.clear();},
     isPlayable:actors.isPlayable,
-    advanceFrame(milliseconds){
+    advanceFrame(milliseconds,frameAtMs){
       if(!current())return;
       legacy?.advanceFrame(milliseconds);
       for(const state of normalActors.values()){
         if(state.disposed||!state.live())continue;
-        const projected=state.clock.advance(milliseconds,{actorEpoch:state.epoch});state.lastReason=projected.reason;
+        const projected=state.clock.advance(milliseconds,{actorEpoch:state.epoch,frameAtMs});state.lastReason=projected.reason;
         if(!projected.projected){state.fallbackFrames++;continue;}
         try{state.writer.apply(state.library.sample(projected.sampleInput));state.frames++;}
         catch(error){state.lastReason=error.message;state.clock.suspend();state.view.apply(state.latest);state.fallbackFrames++;}

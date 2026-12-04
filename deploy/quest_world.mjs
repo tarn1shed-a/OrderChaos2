@@ -16,6 +16,7 @@ import {createTouchJoystick} from '/touch-joystick.js';
 import {createPressControl} from '/press-control.js';
 import {mountSourceProgress} from '/hud-progress.js';
 import {createCharacterChoiceSkills} from '/__delivery/character_choice_skills.mjs';
+import {SOURCE_DISPLAY_MAX_FRAME_MS} from '/__delivery/source_display_schedule.mjs';
 
 const $=id=>document.getElementById(id),canvas=$('scene'),viewport=$('viewport');
 const jsonCache=new Map(),textureCache=new Map(),textureLoader=new THREE.TextureLoader();
@@ -29,6 +30,7 @@ const attemptDeadline=createSourceSessionAttemptDeadline({readCurrent:()=>({sock
 const inputFlow=createSourceSessionInputFlow({readCurrent:()=>({socket,generation}),transmit:(ws,data)=>ws.send(JSON.stringify(data))});
 let cameraYaw=.65,cameraPitch=.58,cameraDistance=12,lastFrame=performance.now(),serverOffset=0;
 const focus=new THREE.Vector3(),avatars=new Map(),actors=new Map(),objects=new Map(),keys=new Set();
+const playerDisplayTimes=new WeakMap();
 const raycaster=new THREE.Raycaster(),pointerNDC=new THREE.Vector2();let pointer=null,destination=null,interactionBusy=false;
 let joystick,joystickInput={active:false,x:0,y:0},jumpControl,mobileHUD,healthProgress,retryTimer=null;
 let gatherUI=null,gatherPresenter=null,gatherIntent=null,gatherRoomKey=null,playerDataText=null,legacyResourceIdentity=null,actorEpoch=0,collectionAttempt=null,interactionEpoch=0;
@@ -152,6 +154,9 @@ function updateHUD(p){
   $('field-experience').hidden=true;$('target-hud').hidden=true;
 }
 function syncPlayers(at){
+  // Packet arrival uses this browser's monotonic clock. The separate `at`
+  // remains server wall time for original movement/combat compatibility.
+  for(const p of players)playerDisplayTimes.set(p,lastStateAt);
   if(sourcePlayers){const connection=socket,epoch=generation;void sourcePlayers.sync(players,at,{connection,current:()=>connected&&socket===connection&&epoch===generation&&npcPageLive});updateHUD(me());syncPlayerReadiness();gatherIntent?.changed();return;}
   const ids=new Set(players.map(p=>p.id));
   for(const [id,a]of avatars)if(!a.source&&!ids.has(id)){gatherPresenter?.remove(id);disposeCharacterAnimation(a.body);a.root.removeFromParent();avatars.delete(id);}
@@ -247,7 +252,7 @@ async function loadSourcePlayers(){
   sourcePlayerRegistry=createPlayerChoiceRegistry(parsed.registry);
   const catalog=readSourceContentCatalogProjection(parsed,{registry:sourcePlayerRegistry});
   if(!data.sourcePlayerWorldBodies)throw Error('当前地图角色目录未就绪');
-  const made=await createQuestSourcePlayers({THREE,renderer,scene,camera,sourceMap,origin,readScope,loadBytes,
+  const made=await createQuestSourcePlayers({THREE,renderer,scene,camera,sourceMap,origin,readScope,readDisplayTime:p=>playerDisplayTimes.get(p),loadBytes,
     registry:sourcePlayerRegistry,catalog,enabledBodyKeys:data.sourcePlayerWorldBodies.split(',').filter(Boolean),
     decodeTexture:async({bytes})=>{const bitmap=await createImageBitmap(new Blob([bytes],{type:'image/png'}),{imageOrientation:'none',premultiplyAlpha:'none',colorSpaceConversion:'none'});
       const t=new THREE.Texture(bitmap),dispose=t.dispose.bind(t);let released=false;t.dispose=()=>{if(released)return;released=true;dispose();bitmap.close();};return t;},
@@ -374,14 +379,14 @@ async function init(){
   ready=true;entry.ready();note('');void initNPCMarker().catch(error=>console.error('NPC task icon presentation unavailable:',error));requestAnimationFrame(draw);
 }
 function draw(now){
-  const dt=Math.min(.1,(now-lastFrame)/1000);lastFrame=now;
+  const dt=Math.min(SOURCE_DISPLAY_MAX_FRAME_MS/1000,(now-lastFrame)/1000);lastFrame=now;
   const w=viewport.clientWidth,h=viewport.clientHeight,pixel=renderer.getPixelRatio();
   if(canvas.width!==Math.round(w*pixel)||canvas.height!==Math.round(h*pixel)){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
   for(const a of avatars.values()){a.root.position.lerp(a.target,1-Math.exp(-dt*16));if(a.managed)continue;updateCharacterAnimation(a.body,dt,a.motion,Date.now()+serverOffset);
     const pose=characterAnimationState(a.body);a.body.position.y=pose?.jumpWorldMotion?0:pose?.jumpHeight||0;}
   // Our display scheduler advances source properties before the existing
   // Gather override. No original gameplay callback is replayed in the browser.
-  sourcePlayers?.advanceFrame(dt*1000);
+  sourcePlayers?.advanceFrame(dt*1000,now);
   gatherPresenter?.afterBaseUpdate();
   for(const view of actors.values())view.instance.update(dt);
   const self=avatars.get(selfId);if(self)focus.lerp(self.root.position.clone().add(new THREE.Vector3(0,1,0)),1-Math.exp(-dt*10));

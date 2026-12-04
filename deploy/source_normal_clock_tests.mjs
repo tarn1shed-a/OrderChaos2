@@ -36,6 +36,55 @@ function fixture(s=snapshot()){
  return {api,owner,epoch,s};
 }
 
+function continuousFixture(){
+ const epoch=new Epoch(),owner={actorEpoch:epoch},api=createSourceNormalClock({expected,actorEpoch:epoch,scheduling:'continuous-display'});
+ const cut=(sequence,current)=>{const s=snapshot({sequence,current,previous:false,remaining:0});s.state.observation.milliseconds=50;return s;};
+ const accept=(s,at)=>api.accept(s,{...owner,observedAtMs:at});
+ const advance=(ms,at)=>api.advance(ms,{...owner,frameAtMs:at});
+ assert.equal(accept(cut(1,1500),1000).accepted,true);
+ assert.equal(advance(16,1016).sampleInput.layers[0].current.absoluteTimeMs,1516);
+ assert.equal(advance(50,1066).sampleInput.layers[0].current.absoluteTimeMs,1566);
+ return {api,cut,accept,advance};
+}
+test('continuous display preserves phase only after exact next native cut matches original clock arithmetic',()=>{
+ const f=continuousFixture();assert.equal(f.accept(f.cut(2,1550),1067).accepted,true);
+ assert.equal(f.advance(16,1082).sampleInput.layers[0].current.absoluteTimeMs,1582);
+ assert.equal(f.api.inspect().continuedSnapshots,1);assert.equal(f.api.inspect().reanchors,1);
+});
+test('native seek, missing operation, selection, binding and long receive gaps reanchor continuous display',()=>{
+ const changes=[s=>{s.state.layers[0].current.clock=clock(1800);},s=>s.operationSequence=3,
+  s=>s.state.layers[0].sequence=2,s=>s.bindings[0].current.finishBinding.function=null];
+ for(const change of changes){
+  const f=continuousFixture(),s=f.cut(2,1550);change(s);
+  if(s.bindings[0].current.finishBinding.function===null)s.bindings[0].current.finishBinding.sameQueue=false;
+  assert.equal(f.accept(s,1067).accepted,true);assert.equal(f.api.inspect().continuedSnapshots,0);
+  assert.equal(f.advance(16,1082).sampleInput.layers[0].current.absoluteTimeMs,s.state.layers[0].current.clock.currentMs+15);
+ }
+ const f=continuousFixture();assert.equal(f.accept(f.cut(2,1550),1200).accepted,true);
+ assert.equal(f.advance(16,1208).sampleInput.layers[0].current.absoluteTimeMs,1558);assert.equal(f.api.inspect().continuedSnapshots,0);
+});
+test('unknown marker and suspended or replaced owners cannot retain an old continuous visual phase',()=>{
+ const f=continuousFixture(),s=f.cut(2,1550);s.capabilities.unsupportedCallbacks=['unknown-marker'];
+ assert.equal(f.accept(s,1067).projected,false);assert.equal(f.advance(16,1082).projected,false);
+ assert.equal(f.accept(f.cut(3,1600),1083).projected,true);assert.equal(f.advance(16,1099).sampleInput.layers[0].current.absoluteTimeMs,1616);
+ const g=continuousFixture();g.api.suspend();assert.equal(g.accept(g.cut(2,1550),1067).accepted,true);
+ assert.equal(g.advance(16,1082).sampleInput.layers[0].current.absoluteTimeMs,1565);assert.equal(g.api.inspect().continuedSnapshots,0);
+ const h=continuousFixture(),replacement=h.cut(2,1550);replacement.lifetimeId='lifetime-2';replacement.state.observation.nativeEpoch=2;
+ assert.equal(h.accept(replacement,1067).accepted,true);assert.equal(h.advance(16,1082).sampleInput.layers[0].current.absoluteTimeMs,1565);
+});
+test('continuous scheduling preserves both blend children and uses original weights at every display tick',()=>{
+ const epoch=new Epoch(),owner={actorEpoch:epoch},api=createSourceNormalClock({expected,actorEpoch:epoch,scheduling:'continuous-display'});
+ const first=snapshot();first.state.observation.milliseconds=50;
+ assert.equal(api.accept(first,{...owner,observedAtMs:1000}).accepted,true);
+ api.advance(60,{...owner,frameAtMs:1060});
+ const next=snapshot({sequence:2,current:1550,remaining:50});next.state.observation.milliseconds=50;
+ for(const l of next.state.layers){l.previous.clock=clock(1450);l.previous.ageMs=450;}
+ assert.equal(api.accept(next,{...owner,observedAtMs:1061}).accepted,true);
+ const value=api.advance(16,{...owner,frameAtMs:1076}).sampleInput.layers[0];
+ assert.equal(value.current.absoluteTimeMs,1576);assert.equal(value.previous.absoluteTimeMs,1476);
+ assert.deepEqual(value.weights,[F(1-F(24/150)),F(24/150)]);assert.equal(api.inspect().continuedSnapshots,1);
+});
+
 test('original blend applies integer subtract, F32 division and old .99 cap',()=>{
  const source=snapshot().state.layers[0].blend;
  const after=advanceOriginalNormalBlend(source,50);

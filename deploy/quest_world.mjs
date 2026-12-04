@@ -31,7 +31,7 @@ let cameraYaw=.65,cameraPitch=.58,cameraDistance=12,lastFrame=performance.now(),
 const focus=new THREE.Vector3(),avatars=new Map(),actors=new Map(),objects=new Map(),keys=new Set();
 const raycaster=new THREE.Raycaster(),pointerNDC=new THREE.Vector2();let pointer=null,destination=null,interactionBusy=false;
 let joystick,joystickInput={active:false,x:0,y:0},jumpControl,mobileHUD,healthProgress,retryTimer=null;
-let gatherUI=null,gatherPresenter=null,gatherIntent=null,gatherRoomKey=null,playerDataText=null,actorEpoch=0,collectionAttempt=null,interactionEpoch=0;
+let gatherUI=null,gatherPresenter=null,gatherIntent=null,gatherRoomKey=null,playerDataText=null,legacyResourceIdentity=null,actorEpoch=0,collectionAttempt=null,interactionEpoch=0;
 let sourcePlayers=null,sourcePlayerRegistry=null,sourceWorldContext=0,sourceWorldFailed=false,playerPlayable=false;
 const sourceWorldOwner={};
 const room=new URLSearchParams(location.search).get('room')?.slice(0,16)||'QUEST-01';
@@ -152,9 +152,9 @@ function updateHUD(p){
   $('field-experience').hidden=true;$('target-hud').hidden=true;
 }
 function syncPlayers(at){
+  if(sourcePlayers){const connection=socket,epoch=generation;void sourcePlayers.sync(players,at,{connection,current:()=>connected&&socket===connection&&epoch===generation&&npcPageLive});updateHUD(me());syncPlayerReadiness();gatherIntent?.changed();return;}
   const ids=new Set(players.map(p=>p.id));
   for(const [id,a]of avatars)if(!a.source&&!ids.has(id)){gatherPresenter?.remove(id);disposeCharacterAnimation(a.body);a.root.removeFromParent();avatars.delete(id);}
-  if(sourcePlayers){const connection=socket,epoch=generation;void sourcePlayers.sync(players.filter(p=>p.sourceAvatar),at,{connection,current:()=>connected&&socket===connection&&epoch===generation&&npcPageLive});}
   for(const p of players){
     if(p.sourceAvatar)continue;
     const point=localPosition(p);if(!point)continue;
@@ -171,7 +171,7 @@ function syncPlayers(at){
   updateHUD(me());syncPlayerReadiness();gatherIntent?.changed();
 }
 function syncPlayerReadiness(){
-  const next=connected&&(character?.sourceAvatar?sourcePlayers?.isPlayable(selfId)===true:avatars.has(selfId));
+  const next=connected&&(sourcePlayers?sourcePlayers.isPlayable(selfId)===true:avatars.has(selfId));
   if(next===playerPlayable)return;playerPlayable=next;
   $('field-actions').hidden=!next;$('touch-controls').hidden=!next;$('field-interaction').disabled=!next;$('field-quests').disabled=!next||profile.quests.every(q=>questState?.completedQuestIds?.includes(q.id));
   if(next){note('');skills?.sync();}else stop();
@@ -203,7 +203,8 @@ function connect(name,credentials,profession,recovery=null){
     if(msg.type==='welcome'){
       attemptDeadline.welcome(ws,token);
       if(!/^[a-f0-9]{64}$/.test(msg.sessionId)||!/^[a-f0-9]{64}$/.test(msg.resumeSessionToken)){denied=true;ws.close();entry.error('连接资料未就绪，请刷新后重试。');return;}
-      if(msg.character?.sourceAvatar?sourceWorldFailed||!sourcePlayers?.accepts(msg.character):msg.character?.appearance&&(msg.character.appearance.race!==2||msg.character.appearance.gender!==1)){
+      const admitted=sourcePlayers?!sourceWorldFailed&&sourcePlayers.accepts(msg.character):!msg.character?.sourceAvatar&&(!msg.character?.appearance||msg.character.appearance.race===2&&msg.character.appearance.gender===1);
+      if(!admitted){
         denied=true;ws.close();entry.error('这个角色的原模型尚未接入当前地图，请选择已支持的角色。');openEntry();return;
       }
       sessionId=msg.sessionId;resumeSession={characterId:msg.character.id,sessionId:msg.sessionId,resumeSessionToken:msg.resumeSessionToken};handoffUnconfirmedUntil=0;lastStateAt=performance.now();
@@ -241,7 +242,7 @@ async function loadSourcePlayers(){
   if(!url?.startsWith('/__delivery/')||!/^[a-f0-9]{64}$/.test(expected)||!Number.isSafeInteger(expectedBytes)||expectedBytes<=0)throw Error('角色资源目录未就绪');
   const bytes=await loadBytes(url),digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join('');
   if(bytes.length!==expectedBytes||digest!==expected)throw Error('角色资源目录不匹配');
-  const [{createQuestSourcePlayers},{createPlayerChoiceRegistry},{readSourceContentCatalogProjection}]=await Promise.all([import('/__delivery/quest_source_players.mjs'),import('/__delivery/player_choice_registry.mjs'),import('/__delivery/source_content_catalog.mjs')]);
+  const [{createQuestSourcePlayers},{createPlayerChoiceRegistry},{readSourceContentCatalogProjection},{createLegacyQuestPlayers}]=await Promise.all([import('/__delivery/quest_source_players.mjs'),import('/__delivery/player_choice_registry.mjs'),import('/__delivery/source_content_catalog.mjs'),import('/__delivery/quest_legacy_players.mjs')]);
   const parsed=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
   sourcePlayerRegistry=createPlayerChoiceRegistry(parsed.registry);
   const catalog=readSourceContentCatalogProjection(parsed,{registry:sourcePlayerRegistry});
@@ -251,22 +252,24 @@ async function loadSourcePlayers(){
     decodeTexture:async({bytes})=>{const bitmap=await createImageBitmap(new Blob([bytes],{type:'image/png'}),{imageOrientation:'none',premultiplyAlpha:'none',colorSpaceConversion:'none'});
       const t=new THREE.Texture(bitmap),dispose=t.dispose.bind(t);let released=false;t.dispose=()=>{if(released)return;released=true;dispose();bitmap.close();};return t;},
     createCharacterFactory,characterAnimationState,disposeCharacterAnimation,
+    legacy:createLegacyQuestPlayers({factory:playerFactory,resourceIdentity:legacyResourceIdentity,position:localPosition,wallClock:()=>Date.now()+serverOffset,snapshotMotion,syncCharacterCombat,setCharacterEquipment,setCharacterLook,updateCharacterAnimation,characterAnimationState,disposeCharacterAnimation}),
     install(view,p,at){const point=localPosition(p);if(!point||avatars.has(p.id))throw Error('Current source actor position required');
       const root=new THREE.Group();root.add(view.body);root.position.copy(point);scene.add(root);
-      const a={root,body:view.body,source:true,view,epoch:++actorEpoch,profession:p.profession,target:point.clone(),previous:null,lastAt:at,latest:p};avatars.set(p.id,a);
+      const a={root,body:view.body,source:!!p.sourceAvatar,managed:true,view,epoch:++actorEpoch,profession:p.profession,target:point.clone(),previous:null,lastAt:at,latest:p};avatars.set(p.id,a);
       void gatherPresenter?.register(p.id,a.body,p.profession,a.epoch);return a;},
     update(a,p,at){const point=localPosition(p);if(!point)throw Error('Current source actor position required');
-      a.view.apply(p);a.target.copy(point);
+      a.view.apply(p,at);a.target.copy(point);
       // Existing web movement-facing adaptation, independent of native pose time.
       if(a.previous){const dx=point.x-a.previous.x,dz=point.z-a.previous.z;if(Math.hypot(dx,dz)>.0001)a.body.rotation.y=Math.atan2(dx,dz);}
       a.previous={x:point.x,z:point.z};a.lastAt=at;a.latest=p;},
     remove(a){gatherPresenter?.remove(a.latest.id);a.root.removeFromParent();if(avatars.get(a.latest.id)===a)avatars.delete(a.latest.id);},
-    onError(error,{retryable=false}={}){if(retryable){if(character?.sourceAvatar&&!playerPlayable)note('角色资源加载失败，正在重试…');return;}sourceWorldFailed=true;console.error('Source character world unavailable:',error);if(character?.sourceAvatar){socket?.close();entry.error('角色画面加载失败，请刷新后重试。');openEntry();}},
+    onError(error,{retryable=false}={}){if(retryable){if(character&&!playerPlayable)note('角色资源加载失败，正在重试…');return;}sourceWorldFailed=true;console.error('Source character world unavailable:',error);if(character){socket?.close();entry.error('角色画面加载失败，请刷新后重试。');openEntry();}},
   });
   if(!npcPageLive){made.dispose();return;}sourcePlayers=made;
 }
 async function loadPlayer(entry){
   const response=await fetch(entry.url);if(!response.ok)throw Error('原玩家资源不完整');playerDataText=await response.text();
+  legacyResourceIdentity=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(playerDataText)))].map(v=>v.toString(16).padStart(2,'0')).join('');
   const data=JSON.parse(playerDataText);if(data.format!=='bdae946-character-v1'||data.characterMaterials?.format!=='oc2-character-materials-v1')throw Error('原玩家资源不完整');
   const p=data.characterMaterials,maps=new Map();await Promise.all([...new Set(p.materials.flatMap(m=>Object.values(m.samplers)))].map(async url=>maps.set(url,sourceCharacterTexture(THREE,await texture(url)))));
   for(const material of p.materials)for(const key of ['diffusePal','specularPal','specularPalBack']){const t=maps.get(material.samplers[key]);t.generateMipmaps=false;t.minFilter=t.magFilter=THREE.LinearFilter;t.needsUpdate=true;}
@@ -374,7 +377,7 @@ function draw(now){
   const dt=Math.min(.1,(now-lastFrame)/1000);lastFrame=now;
   const w=viewport.clientWidth,h=viewport.clientHeight,pixel=renderer.getPixelRatio();
   if(canvas.width!==Math.round(w*pixel)||canvas.height!==Math.round(h*pixel)){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
-  for(const a of avatars.values()){a.root.position.lerp(a.target,1-Math.exp(-dt*16));if(a.source)continue;updateCharacterAnimation(a.body,dt,a.motion,Date.now()+serverOffset);
+  for(const a of avatars.values()){a.root.position.lerp(a.target,1-Math.exp(-dt*16));if(a.managed)continue;updateCharacterAnimation(a.body,dt,a.motion,Date.now()+serverOffset);
     const pose=characterAnimationState(a.body);a.body.position.y=pose?.jumpWorldMotion?0:pose?.jumpHeight||0;}
   // Our display scheduler advances source properties before the existing
   // Gather override. No original gameplay callback is replayed in the browser.

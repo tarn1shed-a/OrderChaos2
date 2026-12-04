@@ -13,7 +13,7 @@ class NormalDisplayEpoch{}
 
 export async function createQuestSourcePlayers({THREE,renderer,scene,camera,sourceMap,origin,registry,catalog,
   readScope,loadBytes,decodeTexture,createCharacterFactory,characterAnimationState,disposeCharacterAnimation,
-  install,update,remove,onError,enabledBodyKeys=Object.keys(catalog?.definitions??{}),crypto=globalThis.crypto}){
+  install,update,remove,onError,legacy=null,enabledBodyKeys=Object.keys(catalog?.definitions??{}),crypto=globalThis.crypto}){
   if(typeof readScope!=='function'||registry?.count!==45||typeof registry.check!=='function'||!catalog?.definitions)throw Error('Current world and trusted content directory required');
   for(const fn of [install,update,remove,onError])if(typeof fn!=='function')throw Error('Explicit existing world ports required');
   if(!Array.isArray(enabledBodyKeys)||!enabledBodyKeys.length||new Set(enabledBodyKeys).size!==enabledBodyKeys.length||enabledBodyKeys.some(k=>!catalog.definitions[k]))throw Error('Explicit reviewed source bodies required');
@@ -31,7 +31,7 @@ export async function createQuestSourcePlayers({THREE,renderer,scene,camera,sour
       if(retryable(error))resourceRetries.set(key,{error,until:Date.now()+1000});throw error;
     });
   }
-  function definition(record){const body=registry.check(record.sourceAvatar,record.profession),row=catalog.definitions[body.key];if(!enabled.has(body.key)||!row||row.sourceModelId!==body.sourceModelId)throw Error('Unadmitted source body');return row;}
+  function definition(record){if(!record.sourceAvatar&&legacy)return legacy.resolve(record);const body=registry.check(record.sourceAvatar,record.profession),row=catalog.definitions[body.key];if(!enabled.has(body.key)||!row||row.sourceModelId!==body.sourceModelId)throw Error('Unadmitted source body');return row;}
   function accepts(record){try{definition(record);return true;}catch{return false;}}
   function loadBase({bodyKey,mode}){
     return loadResource('base:'+bodyKey+':'+mode,async({current,signal})=>{
@@ -79,6 +79,7 @@ export async function createQuestSourcePlayers({THREE,renderer,scene,camera,sour
   function dispose(){if(disposed)return;disposed=true;release();}
   if(!current())throw Error('World owner expired before source loading');
   actors=createPlayerChoiceScene({actors:{async create(record,{current:actorCurrent,definition:row}){
+    if(row.kind==='legacy-compatible')return legacy.create(record,{current:()=>current()&&actorCurrent()});
     const [input,library]=await Promise.all([loadInputs({bodyKey:row.bodyKey,mode:row.normal.mode}),loadNormal(row)]);
     if(!current()||!actorCurrent())return null;
     const create=await prepareFactory(input);
@@ -102,7 +103,7 @@ export async function createQuestSourcePlayers({THREE,renderer,scene,camera,sour
   return Object.freeze({
     accepts,
     readNormalPoseContract(record){
-      if(!current()||!accepts(record))return null;
+      if(!current()||!record.sourceAvatar||!accepts(record))return null;
       const input=airInputs.get(record.sourceAvatar.key),row=input?.sourcePoseContract;
       if(!row||input.inspect().disposed)return null;
       const idleClips=Object.keys(input.sourceMotionProfile.ranges).filter(name=>/^idle(?:_\d+)?$/.test(name));
@@ -117,6 +118,7 @@ export async function createQuestSourcePlayers({THREE,renderer,scene,camera,sour
     isPlayable:actors.isPlayable,
     advanceFrame(milliseconds){
       if(!current())return;
+      legacy?.advanceFrame(milliseconds);
       for(const state of normalActors.values()){
         if(state.disposed||!state.live())continue;
         const projected=state.clock.advance(milliseconds,{actorEpoch:state.epoch});state.lastReason=projected.reason;
@@ -131,6 +133,7 @@ export async function createQuestSourcePlayers({THREE,renderer,scene,camera,sour
     async drain(){await actors.drain();await resources.drain();await hostPromise?.catch(()=>{});},
     inspect:()=>({disposed,failed,current:current(),actors:actors.inspect(),lifecycle:actors.inspectLifecycle(),resources:resources.inspect(),
       factory:factory?.inspect()??null,inputs:[...baseInputs.values(),...airInputs.values()].map(i=>i.inspect()),serverAdmission:false,
+      legacy:legacy?.inspect()??null,
       normalDisplay:{libraries:normalLibraries.size,actors:[...normalActors].map(([id,s])=>({id,...s.clock.inspect(),frames:s.frames,writes:s.writer.inspect().writes,fallbackFrames:s.fallbackFrames,reason:s.lastReason}))}}),
   });
 }

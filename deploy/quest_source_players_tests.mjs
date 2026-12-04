@@ -15,7 +15,7 @@ class Connection {}
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return{promise,resolve,reject};};
 const until=async(check,label)=>{for(let i=0;i<100&&!check();i++)await Promise.resolve();assert.ok(check(),label);};
 
-async function fixture({holdActor=false,holdInputs=false,enabledBodyKeys=['human-female'],ready=true,failInputOnce=false,failInputFor=null}={}){
+async function fixture({holdActor=false,holdInputs=false,enabledBodyKeys=['human-female'],ready=true,failInputOnce=false,failInputFor=null,legacy=null}={}){
  const firstInputs=deferred(),firstActor=deferred(),installed=[],removed=[],faults=[],faultInfo=[],views=[],frames=[],releaseOrder=[];
  let inputDisposals=0,hostDisposals=0,loadCalls=0,factoryDisposals=0,hostCreations=0,factoryCreations=0,inputFailed=false;
  const renderer={},scene={},camera={},sourceMap={},origin={},owner={},connection=new Connection(),clock={now:1000};
@@ -77,7 +77,7 @@ async function fixture({holdActor=false,holdInputs=false,enabledBodyKeys=['human
   return value;
  }};
  const creating=source.namespace.createQuestSourcePlayers({renderer,scene,camera,sourceMap,origin,crypto:webcrypto,registry,catalog:{definitions},
-  readScope:()=>scope,enabledBodyKeys,loadBytes:async(url,{signal}={})=>{
+  readScope:()=>scope,enabledBodyKeys,legacy,loadBytes:async(url,{signal}={})=>{
    signals.push(signal);requests.push(url);
    if(failInputOnce&&!inputFailed&&(failInputFor===null||url==='/fixture/'+failInputFor+'.json')){
     inputFailed=true;throw Object.assign(Error('HTTP 503 original resource unavailable'),{status:503,retryable:true});
@@ -298,4 +298,15 @@ test('world signal reaches resource fetch and is aborted on page/world disposal'
  await until(()=>f.signals.length===1,'resource fetch receives signal');assert.equal(f.signals[0].aborted,false);
  c.dispose();assert.equal(f.signals[0].aborted,true);f.firstInputs.resolve();await p;await c.drain();
  assert.equal(f.read().inputDisposals,1);assert.equal(f.installed.length,0);
+});
+
+test('legacy compatibility view shares lifecycle and remains playable while source peer resources load',async()=>{
+ const views=[];const legacy={resolve:r=>({definitionKey:'fixture-legacy:'+r.profession,kind:'legacy-compatible'}),
+  create(record,{current}){let disposed=false;const view={body:{},applied:0,apply(){assert.ok(current());view.applied++;},dispose(){assert.equal(disposed,false);disposed=true;},inspect:()=>({clientReady:current()&&!disposed})};views.push(view);return view;},
+  advanceFrame(){},inspect:()=>({actors:views.length})};
+ const f=await fixture({legacy,holdInputs:true}),c=await f.creating,old={id:'legacy',profession:1};
+ const pending=f.sync(c,[old,f.record('source')]);await until(()=>c.isPlayable('legacy'),'legacy factory actually mounted');
+ assert.equal(c.isPlayable('source'),false);assert.equal(c.readNormalPoseContract(old),null);assert.equal(c.inspect().legacy.actors,1);
+ f.firstInputs.resolve();await pending;assert.equal(c.inspect().lifecycle.actors,2);assert.equal(c.inspect().resources.entries.length,1);
+ c.clear();assert.equal(c.isPlayable('legacy'),false);assert.equal(c.inspect().lifecycle.actors,0);c.dispose();await c.drain();
 });

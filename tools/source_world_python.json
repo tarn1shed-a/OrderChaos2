@@ -244,8 +244,8 @@
       {
         "url": "/__delivery/quest_source_players.mjs",
         "path": "deploy/quest_source_players.mjs",
-        "bytes": 10347,
-        "sha256": "730e3ab66198055b0acdb9c480d1aeeed00a448c73185e60c8cbe54aa86e96b2"
+        "bytes": 10631,
+        "sha256": "16256d5b923e7f939cfae632eb3aaa5e89ca867c6c2aa322d005f8b24860ff68"
       },
       {
         "url": "/__delivery/source_world_bodies.mjs",
@@ -334,6 +334,12 @@
         "url": "/__delivery/source_session_client.mjs",
         "sha256": "407d85b2b892e4727c9a71125f979053fe30cecb03c51300f7fee790650ebd57",
         "bytes": 2598
+      },
+      {
+        "url": "/__delivery/quest_legacy_players.mjs",
+        "path": "deploy/quest_legacy_players.mjs",
+        "sha256": "c5865c134e5cfb4b0f547f08a1c3342040d340cd59b9fee9ed0858be8dbe77dc",
+        "bytes": 3202
       }
     ],
     "normalDisplay": {

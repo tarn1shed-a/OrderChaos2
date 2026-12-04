@@ -1,5 +1,9 @@
 # 逆向目录与执行记录
 
+2026-12-04 普通动作逐帧显示 v59：当前私有交接为 `analysis/raw/shared-marker-display-20261204-v1/handoff.json`，详见[八体型标记回调与实际发布](PLAYER_NORMAL_MARKERS.md)。运行代码`336351d`，CI 47356215548 SUCCESS；Railway部署`0da253c4-fd32-4d62-8075-df5d251f1ac5` SUCCESS。共用加载器、原F32时钟及混合覆盖八体型，人类女性作对照；45组合走跳、九条完整461及断线/刷新恢复通过。本地双新原生角色五分钟19.814Hz、最差完整十秒19.4Hz，骨骼约60Hz。
+
+线上两名精灵女性五分钟骨骼约60Hz，服务器平均18.066Hz、最差完整十秒16.5Hz，**线上20Hz目标仍未通过**。另两名测试角色的461原奖励和十秒重连通过；全部本轮线上QA角色已正常清理，原23条角色和12条任务记录保持。1GB/2CPU额度未改、未OOM。4–6人容量与剩余原生执行耗时需继续查，不能把显示60Hz当作计算20Hz；未知标记及208/227边界不补造，旧自动续跑保持暂停。
+
 2026-11-29 P2普通动作与自建网页框架已部署Railway，线上功能验收通过，20Hz步频目标未达。以下为本地隔离整链通过的范围：原189执行文件保持，成功normal操作只读发布后，网页用原数值核心推进显示；共用资源、演员寿命、会话代次、输入流控及恢复按自建合同接线，未知原规则不补。HumanF/test12实际骨骼显示变化约59.2次/秒、normal回退0；kevin保留旧兼容，ElfF own8非空marker切面保留权威姿态。完整依赖镜像在1GB/2CPU与正式六项Native配置下，kevin旧兼容+HumanF/test12两人5分钟真实state均值约19.99次/秒，全部完整10秒滑动窗最低19.8，未声称每窗严格20Hz或更多人数通过。独立Chrome断线/刷新12项，以及正式配置新461资料集的真实UI接取、采集中断/刷新、走跳断网、四物/交回/领奖刷新7项均通过；进度与一次原奖励保持。见[显示接线与验收范围](PLAYER_NORMAL_DISPLAY.md)、[原数值与网页时钟合同](PLAYER_NORMAL_CLOCK.md)，私有依据为 `analysis/raw/p2-own-framework-20261129-v1/browser/formal-recovery-review.json` 和 `browser/results/run-bare-prodoptions-300s/sliding-windows-review.json`。
 
 Railway部署 `e922f0cf-d13c-4606-b17e-ff6ab0d7cbd0` 状态SUCCESS，运行代码 `f8d13c7`，CI修复提交 `7f46849` 的[237步检查全部通过](https://github.com/tarn1shed-a/OrderChaos2/actions/runs/46236455917)。197个Python文件、42项交付支持、9个bank和全部公开mjs与验收版一致；首次上传遇413后复用既有XZ无损运输，403个镜像交付文件重建后逐项匹配。线上实玩开始前，既有23个角色记录、10个任务角色记录及2个存档文件逐字节不变；线上实玩使用新QA角色，既有角色未登录。依据为同一P2目录的 `production-release-verification.json` 和 `xz-transport-v1/`。

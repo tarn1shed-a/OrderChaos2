@@ -31,10 +31,26 @@ export function advanceOriginalNormalBlend(input,milliseconds){
  return {...input,remainingMs:remaining,weights,weightBits:weights.map(bits),activeWeightCount:weights.filter(v=>v>EPSILON).length};
 }
 
-function readClock(slot,binding,channel,queueHandle){
+function markerProjection(binding,clock,channel,motionSHA256){
+ if(binding===null)return null;
+ const p=binding?.projection;
+ if(!plain(binding)||binding.objectPresent!==true||binding.objectKind!=='original-marker-interval'||binding.covered!==true||binding.serverOwned!==true||
+    !plain(p)||p.format!=='oc2-clock-inert-marker-v1'||p.motionSHA256!==motionSHA256||
+    p.rangeStartBits!==clock.rangeStartBits||p.rangeEndBits!==clock.rangeEndBits||!uint(p.eventCount,131072))fail('unsupported-clock-binding');
+ if(p.policy==='cleared-original-marker'){
+  if(binding.notifyFunction!==null||binding.providerFunction!==null||binding.sameQueue!==false||binding.providerSameQueue!==false||p.eventCount!==0)fail('unsupported-cleared-marker');
+ }else{
+  if(!['empty-original-marker-source','original-audio-unregistered-bank'].includes(p.policy)||
+     binding.notifyFunction!==['0x32b290','0x32b2e0'][channel]||binding.providerFunction!==binding.notifyFunction||
+     binding.sameQueue!==true||binding.providerSameQueue!==true||p.policy==='empty-original-marker-source'&&p.eventCount!==0)fail('unsupported-marker-projection');
+ }
+ return {policy:p.policy,notifyFunction:binding.notifyFunction};
+}
+
+function readClock(slot,binding,channel,queueHandle,motionSHA256){
  if(slot===null){if(binding!==null)fail('stale-clock-binding');return null;}
  if(!plain(slot)||typeof slot.clip!=='string'||!slot.clip||!plain(slot.clock)||!plain(binding)||
-    ![0,1].includes(binding.finishedByte)||!plain(binding.finishBinding)||binding.markerBinding!==null)fail('unsupported-clock-binding');
+    ![0,1].includes(binding.finishedByte)||!plain(binding.finishBinding))fail('unsupported-clock-binding');
  const c=slot.clock,f=binding.finishBinding;
  if(f.covered!==true||f.channel!==channel||typeof f.sameQueue!=='boolean'||![null,'0x32b210','0x32b24c'].includes(f.function)||
     f.function!==null&&(f.function!==['0x32b210','0x32b24c'][channel]||f.sameQueue!==true))fail('unsupported-finish-binding');
@@ -43,15 +59,17 @@ function readClock(slot,binding,channel,queueHandle){
  }
  if(c.rangeCount!==1||c.rangeIndex!==0||c.carryBits!=='00000000'||typeof c.loop!=='boolean'||
     c.rangeStartMs>c.rangeEndMs||c.currentMs<c.rangeStartMs||c.currentMs>c.rangeEndMs)fail('unsupported-clock-range');
+ const projection=markerProjection(binding.markerBinding,c,channel,motionSHA256),marker=projection?new DisplayHandle():null;
  const handle=new DisplayHandle(),fn=f.function;
  const state={currentMs:c.currentMs,rangeStartMs:c.rangeStartMs,rangeEndMs:c.rangeEndMs,
   speed:c.speed,carryMs:c.carryMs,loop:c.loop,finished:!!binding.finishedByte,
-  onTimeChange:'none',onFinish:fn===null?'none':fn};
+  onTimeChange:marker?'server-owned-clock-inert':'none',onFinish:fn===null?'none':fn};
  let advance;
- if(fn===null)advance=delta=>({clock:advanceOriginalCallbackFreeClock(state,delta),queueState:null,finishCalls:[],writes:[]});
+ if(fn===null)advance=delta=>({clock:{...advanceOriginalCallbackFreeClock({...state,onTimeChange:'none'},delta),onTimeChange:state.onTimeChange},queueState:null,finishCalls:[],writes:[]});
  else{
-  const observed={clock:handle,queue:queueHandle,channel,finishFunction:fn,finishArgument:queueHandle,markerObject:null,notifyFunction:null};
-  const kernel=createOriginalNormalCompletionClock({readBinding:h=>h===handle?observed:null});
+  const observed={clock:handle,queue:queueHandle,channel,finishFunction:fn,finishArgument:queueHandle,markerObject:marker,notifyFunction:projection?.notifyFunction??null};
+  const effect=marker?{clock:handle,marker,queue:queueHandle,channel,policy:projection.policy,notifyFunction:projection.notifyFunction,serverOwned:true}:null;
+  const kernel=createOriginalNormalCompletionClock({readBinding:h=>h===handle?observed:null,readMarkerProjection:h=>h===handle?effect:null});
   advance=(delta,queueState)=>kernel.advance(state,delta,{clock:handle,queue:queueHandle,channel,queueState});
  }
  return {clip:slot.clip,state,fn,advance};
@@ -104,7 +122,7 @@ export function createSourceNormalClock({expected,actorEpoch}={}){
     // Preserve the actual cut weights. A zero-delta validation must not
     // manufacture an extra original blend tick at the snapshot boundary.
     blend.weights=[...layer.blend.weights];blend.weightBits=[...layer.blend.weightBits];
-    const current=readClock(layer.current,b.current,channel,queueHandle),previous=readClock(layer.previous,b.previous,channel,queueHandle);
+    const current=readClock(layer.current,b.current,channel,queueHandle,identity.motionSHA256),previous=readClock(layer.previous,b.previous,channel,queueHandle,identity.motionSHA256);
     if(!current||blend.validWeightCount===2&&!previous)fail('missing-normal-child');
     return {channel,current,previous,blend,queueState:{channel,countByte:q.channelCountRawByte,
      requestFlagsU32:q.selectedFlagsU32[channel],queueFlagByte:q.requestFlagsBytes[channel]}};

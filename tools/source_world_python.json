@@ -130,7 +130,7 @@
     "tools/source_normal_display_v1/__init__.py": "cb77dd6fff4f229c5ee3599755688364bf80bde289cdb416b773235022b6eac2",
     "tools/source_normal_display_v1/lifetimes.py": "591064f5c5fba3a03f85d6a63aa0862ccaeabc79320a3784313dd61bb369c71e",
     "tools/source_normal_display_v1/operation.py": "7f9366ccd65c1cd8c2a688ea961e947250c410754da5421b275d0c1296a0182c",
-    "tools/source_normal_display_v1/publish.py": "66526acaf5173a150e4b9bcbb2ad87d240703fc7ebe8297446d0da8a2c11af04",
+    "tools/source_normal_display_v1/publish.py": "d4db295df1da7cf374c49715d94346f76837c62bd6ad1cec9068d0275f7d1558",
     "tools/source_normal_display_v1/runtime_own.py": "2cf64852a9236c761a2adecb9bc9f4bb8d12666085467b76da734d5974e9fa58",
     "tools/source_normal_display_v1/worker_human_female.py": "460327b81623bb45a0e42404292b6e3645267d9793ae84bda60a52d54f32a6cb",
     "tools/source_normal_display_v1/worker_own.py": "0c8cb8e6d2b937479b12e788307a1ab0fe9ac2934e2b9f97ea3d6879efe7d031",
@@ -196,7 +196,8 @@
     "tools/world_latest_delivery_v1/materialize.py": "beec3538534a803ec79bcb41b0c8d29196ad41c06935266f4b3a59bb637f6e0a",
     "tools/world_latest_delivery_v1/portable.py": "bd286143b402e4724e2cfa11debaebfc92cd52247ecc7dfed08ecf737b6cee58",
     "tools/world_latest_delivery_v1/runtime.py": "5a704955ccd8a92a3585cd8a9ac1f07e4857bbf21e860e746082542fbd116566",
-    "tools/world_latest_delivery_v1/worker.py": "e5db5910d90f5530ae973ba87b1c5ca607c0b13f0de9563f259f938420cbc3b8"
+    "tools/world_latest_delivery_v1/worker.py": "e5db5910d90f5530ae973ba87b1c5ca607c0b13f0de9563f259f938420cbc3b8",
+    "tools/source_normal_marker_projection.py": "d51eb2400161712791a9704be0c275de41be9d13eb5e314f785db169a17362d3"
   },
   "format": "oc2-source-world-python-closure-v1",
   "plans": {
@@ -284,8 +285,8 @@
       {
         "path": "deploy/source_normal_clock.mjs",
         "url": "/__delivery/source_normal_clock.mjs",
-        "sha256": "fdb6ede34c26ddb6ccfdb648a4f9b6d9ffb171eab2867e6b0ae4d98476fe9202",
-        "bytes": 11290
+        "sha256": "b88f8e70511e227c6f528ea294d61c634d34c6df7759bd02b2aed190ebeaa100",
+        "bytes": 12964
       },
       {
         "path": "deploy/source_clock_advance.mjs",
@@ -302,8 +303,8 @@
       {
         "path": "deploy/source_normal_finish_clock.mjs",
         "url": "/__delivery/source_normal_finish_clock.mjs",
-        "sha256": "ed9735ba98aaf3dea212dc9e4e8fe23a6b0ab7022060c0f5bfc2e0a8f2e8eb12",
-        "bytes": 4468
+        "sha256": "2e44f39197a811d39f8c5d003cb1cd7705d61d5f0d25eb5144a36f286aadf9b2",
+        "bytes": 5322
       },
       {
         "path": "deploy/source-property-math-v1.mjs",

@@ -250,6 +250,7 @@
 !tools/source_normal_display_v1/runtime_own.py
 !tools/source_normal_display_v1/worker_human_female.py
 !tools/source_normal_display_v1/worker_own.py
+!tools/source_normal_marker_projection.py
 !tools/source_own_gather_runtime_v1/__init__.py
 !tools/source_own_gather_runtime_v1/context.py
 !tools/source_own_gather_runtime_v1/worker.py

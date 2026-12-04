@@ -10,6 +10,7 @@ from types import MethodType, SimpleNamespace
 
 from .lifetimes import ModelQueueLifetimes, observe_scope_ports
 from .operation import HumanFemaleNormalObserver, with_normal_operation_observer
+from source_normal_marker_projection import projection as marker_projection
 
 FORMAT = 'oc2-source-normal-display-v1'
 FINISH = (0x32b210, 0x32b24c)
@@ -98,6 +99,12 @@ class NormalDisplayPublisher:
                         'notifyFunction': _hex(notify), 'sameQueue': notify_field == queue_at,
                         'providerFunction': _hex(provider_fn), 'providerSameQueue': provider_arg == queue_at,
                         'covered': False, 'serverOwned': True}
+                    if marker:
+                        proof = marker_projection(engine, receipt, channel, kind, marker,
+                            marker_binding, state['layers'][channel][kind]['clock'], memory)
+                        if proof is not None:
+                            marker_binding['covered'] = True
+                            marker_binding['projection'] = proof
                 finished = raw[0x44]
                 row[kind] = {'finishedByte': finished, 'finishBinding': finish,
                              'markerBinding': marker_binding}
@@ -106,9 +113,9 @@ class NormalDisplayPublisher:
                     reasons.append('unsupported-clock-type')
                 if not finish['covered']:
                     reasons.append('unsupported-finish-binding')
-                if marker_binding is not None:
-                    # Even the known provider can dispatch other event kinds.
-                    # Original complete server operations continue to execute it.
+                if marker_binding is not None and not marker_binding['covered']:
+                    # Uncovered event kinds still require the original complete
+                    # server operation. Inert display proofs do not replay it.
                     known = (marker_vptr == MARKER_VPTR and
                              provider_fn == FORWARD[channel] and provider_arg == queue_at and
                              notify == FORWARD[channel] and notify_field == queue_at)

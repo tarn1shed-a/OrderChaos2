@@ -19,6 +19,7 @@ jobs:
       - run: python tools/deployment_tests.py
       - run: python tools/delivery_support_tests.py
       - run: python tools/source_normal_display_state_tests.py
+      - run: python tools/source_normal_marker_projection_tests.py
       - run: python deploy/test_runtime_transport.py
       - run: python tools/runtime_transport_context_tests.py
       - run: python tools/source_runtime_resources_tests.py

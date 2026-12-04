@@ -177,3 +177,45 @@ test('four actual HumanF DTO same-cut inputs reproduce all original property F32
   }
  }finally{sampler.dispose();api.dispose();}
 });
+
+function inertMarkers(s=snapshot()){
+ for(let channel=0;channel<2;channel++)for(const kind of ['current','previous']){
+  const slot=s.state.layers[channel][kind],binding=s.bindings[channel][kind];if(!slot)continue;
+  const cleared=kind==='previous';binding.markerBinding={objectPresent:true,objectKind:'original-marker-interval',covered:true,serverOwned:true,
+   notifyFunction:cleared?null:['0x32b290','0x32b2e0'][channel],providerFunction:cleared?null:['0x32b290','0x32b2e0'][channel],sameQueue:!cleared,providerSameQueue:!cleared,
+   projection:{format:'oc2-clock-inert-marker-v1',policy:cleared?'cleared-original-marker':'original-audio-unregistered-bank',motionSHA256:expected.motionSHA256,rangeStartBits:slot.clock.rangeStartBits,rangeEndBits:slot.clock.rangeEndBits,eventCount:cleared?0:2}};
+ }
+ return s;
+}
+test('same-clock inert server markers preserve both F32 clocks, original blend and finish effects',()=>{
+ for(const current of [1500,1990]){
+  const plain=fixture(snapshot({current})),covered=fixture(inertMarkers(snapshot({current})));
+  for(const ms of [16,17,50,500]){const a=plain.api.advance(ms,plain.owner),b=covered.api.advance(ms,covered.owner);assert.deepEqual(b.sampleInput,a.sampleInput);assert.deepEqual(b.queueEffects,a.queueEffects);assert.equal(b.awaitingSnapshot,a.awaitingSnapshot);}
+ }
+});
+test('cleared marker interval remains a blend child and never becomes an active notification',()=>{
+ const s=inertMarkers(),f=fixture(s),before=structuredClone(s);const a=f.api.advance(50,f.owner);assert.equal(a.sampleInput.layers[0].previous.absoluteTimeMs,1450);assert.deepEqual(s,before);assert.equal(f.api.inspect().providesActionSelection,false);
+});
+test('unknown marker, changed source/range, wrong queue or false projection still use authoritative poses',()=>{
+ const changes=[m=>m.covered=false,m=>m.serverOwned=false,m=>m.projection.motionSHA256='f'.repeat(64),m=>m.projection.rangeStartBits='00000000',m=>m.projection.policy='unknown',m=>m.projection.eventCount=-1,m=>m.notifyFunction='0x9188dc',m=>m.sameQueue=false,m=>m.objectKind='unsupported'];
+ for(const change of changes){const f=fixture(),s=inertMarkers(snapshot({sequence:2}));change(s.bindings[0].current.markerBinding);assert.equal(f.api.accept(s,f.owner).projected,false);assert.equal(f.api.advance(16,f.owner).projected,false);}
+ const f=fixture(),s=inertMarkers(snapshot({sequence:2}));s.bindings[0].previous.markerBinding.notifyFunction='0x32b290';assert.equal(f.api.accept(s,f.owner).projected,false);
+});
+test('actual same-cut ElfF marker publication can project without gaining native or callback authority',async t=>{
+ let records;try{records=JSON.parse(await readFile(new URL('../analysis/raw/shared-marker-display-20261204-v1/native/elf-female-final/records.private.json',import.meta.url)));}catch(e){if(e.code==='ENOENT'){t.skip('private original execution records');return;}throw e;}
+ const first=records.cases[0].originalFullResult.sourceNormalDisplay,wanted={bodyKey:first.state.bodyKey,bindingId:first.state.bindingId,motionSHA256:first.state.sourceMotion.sha256},epoch=new Epoch(),clock=createSourceNormalClock({expected:wanted,actorEpoch:epoch});
+ for(const c of records.cases){const got=clock.accept(c.originalFullResult.sourceNormalDisplay,{actorEpoch:epoch});assert.equal(got.projected,true);assert.equal(clock.advance(16,{actorEpoch:epoch}).projected,true);}assert.equal(clock.inspect().providesNativeReady,false);assert.equal(clock.inspect().providesActionSelection,false);clock.dispose();
+});
+
+test('finish projection cannot borrow a marker proof from another clock, queue or channel',async()=>{
+ const{createOriginalNormalCompletionClock}=await import('./source_normal_finish_clock.mjs');const clock=new Epoch(),queue=new Epoch(),marker=new Epoch();
+ const binding={clock,queue,channel:0,finishFunction:'0x32b210',finishArgument:queue,markerObject:marker,notifyFunction:'0x32b290'};
+ const proof={clock,marker,queue,channel:0,policy:'original-audio-unregistered-bank',notifyFunction:'0x32b290',serverOwned:true};
+ const state={currentMs:1990,rangeStartMs:1000,rangeEndMs:2000,speed:1,carryMs:0,loop:false,finished:false,onTimeChange:'server-owned-clock-inert',onFinish:'0x32b210'};
+ const context={clock,queue,channel:0,queueState:{channel:0,countByte:2,requestFlagsU32:0,queueFlagByte:0}};
+ const good=createOriginalNormalCompletionClock({readBinding:()=>binding,readMarkerProjection:()=>proof});assert.equal(good.advance(state,20,context).queueState.queueFlagByte,0x11);
+ for(const change of [{clock:new Epoch()},{marker:new Epoch()},{queue:new Epoch()},{channel:1},{serverOwned:false},{policy:'unknown'},{notifyFunction:null}]){
+  const bad=createOriginalNormalCompletionClock({readBinding:()=>binding,readMarkerProjection:()=>({...proof,...change})});assert.throws(()=>bad.advance(state,20,context));
+ }
+ const missing=createOriginalNormalCompletionClock({readBinding:()=>binding});assert.throws(()=>missing.advance(state,20,context));
+});
